@@ -2,6 +2,7 @@
 
 #include "nexus_common.hpp"
 #include "paged_cache.hpp"
+#include "quantization.hpp"
 #include <vector>
 #include <string>
 #include <memory>
@@ -12,6 +13,7 @@
 #include <deque>
 #include <algorithm>
 #include <cmath>
+#include <random>
 
 namespace nexus {
 
@@ -24,6 +26,14 @@ struct SparsityPartition {
     std::vector<int32_t> selected_page_ids;  // Top-K physical pages selected for this query
     float score_threshold = 0.0f;           // Adaptive threshold based on query attention distribution
     uint32_t coarse_block_id = 0;           // Coarse centroid index identifying the cluster
+};
+
+// Spin (arXiv:2604.26837) per-block history for shadow predictive indexing
+struct SpinBlockHistory {
+    float ema_score = 0.0f;
+    float score_variance = 0.0f;
+    uint32_t last_evaluated_step = 0;
+    bool is_predicted_cold = false;
 };
 
 // Abstract interface for sparse KV indexing algorithms (Spin, H2O, StreamingLLM, etc.)
@@ -47,7 +57,105 @@ public:
 // Spin (arXiv:2604.26837) Centroid-Based Sparse Indexer implementation
 class SpinCentroidIndexer : public ISparseIndexer {
 public:
-    SpinCentroidIndexer() = default;
+    std::unordered_map<int32_t, SpinBlockHistory> block_history_;
+    static constexpr float EMA_ALPHA = 0.85f;
+    static constexpr float COLD_THRESHOLD = 0.015f;
+    static constexpr float VARIANCE_EXPLORATION_THRESHOLD = 0.05f;
+    static constexpr float EXPLORATION_PROBABILITY = 0.1f;
+    uint64_t current_query_step_ = 0;
+    // Per-request seeded RNG so benchmarking is reproducible:
+    std::mt19937 rng_{1337};
+    uint32_t rng_cache_ = 0;
+    int rng_bits_left_ = 0;
+
+    uint64_t total_candidates_ = 0;
+    uint64_t skipped_count_ = 0;
+
+    std::vector<float> layer_skip_ratios_;
+
+    SpinCentroidIndexer() {
+        block_history_.reserve(16384);
+        block_history_.max_load_factor(0.5f);
+    }
+
+    void init_layer_skip_ratios(size_t num_layers) {
+        layer_skip_ratios_.clear();
+        if (num_layers == 0) return;
+        layer_skip_ratios_.resize(num_layers);
+        if (num_layers == 1) {
+            layer_skip_ratios_[0] = 0.70f;
+            return;
+        }
+        for (size_t i = 0; i < num_layers; ++i) {
+            float frac = static_cast<float>(i) / static_cast<float>(num_layers - 1);
+            // Early layers (semantic): 0.85 retention -> deep layers: 0.55 retention
+            layer_skip_ratios_[i] = 0.85f - frac * (0.85f - 0.55f);
+        }
+    }
+
+    void init_layer_skip_ratios(size_t num_layers, float early_ratio, float deep_ratio) {
+        layer_skip_ratios_.clear();
+        if (num_layers == 0) return;
+        layer_skip_ratios_.resize(num_layers);
+        if (num_layers == 1) {
+            layer_skip_ratios_[0] = early_ratio;
+            return;
+        }
+        for (size_t i = 0; i < num_layers; ++i) {
+            float frac = static_cast<float>(i) / static_cast<float>(num_layers - 1);
+            layer_skip_ratios_[i] = early_ratio - frac * (early_ratio - deep_ratio);
+        }
+    }
+
+    void seed_exploration(uint64_t request_seed) {
+        rng_.seed(static_cast<std::mt19937::result_type>(request_seed));
+        rng_bits_left_ = 0;
+    }
+
+    inline float exploration_roll() {
+        if (rng_bits_left_ < 16) {
+            rng_cache_ = rng_();
+            rng_bits_left_ = 32;
+        }
+        uint16_t val = static_cast<uint16_t>(rng_cache_ & 0xFFFF);
+        rng_cache_ >>= 16;
+        rng_bits_left_ -= 16;
+        return static_cast<float>(val) * (1.0f / 65536.0f);
+    }
+
+    double get_skip_rate() const {
+        return total_candidates_ == 0 ? 0.0 : static_cast<double>(skipped_count_) / static_cast<double>(total_candidates_);
+    }
+
+    size_t get_history_size() const {
+        return block_history_.size();
+    }
+
+    void reset_history() {
+        block_history_.clear();
+        current_query_step_ = 0;
+        total_candidates_ = 0;
+        skipped_count_ = 0;
+    }
+
+    inline float compute_centroid_dot(const float* query_vec, const float* c_vec, size_t head_dim) const {
+        float dot = 0.0f;
+        size_t d = 0;
+#if defined(NEXUS_HAVE_AVX2)
+        __m256 vdot = _mm256_setzero_ps();
+        for (; d + 8 <= head_dim; d += 8) {
+            vdot = _mm256_fmadd_ps(_mm256_loadu_ps(query_vec + d), _mm256_loadu_ps(c_vec + d), vdot);
+        }
+        alignas(32) float arr[8];
+        _mm256_store_ps(arr, vdot);
+        dot = arr[0] + arr[1] + arr[2] + arr[3] + arr[4] + arr[5] + arr[6] + arr[7];
+#endif
+        for (; d < head_dim; ++d) {
+            dot += query_vec[d] * c_vec[d];
+        }
+        float norm_factor = 1.0f / std::sqrt(static_cast<float>(head_dim));
+        return dot * norm_factor;
+    }
 
     SparsityPartition index_query(
         uint32_t query_token_id,
@@ -64,10 +172,14 @@ public:
         sp.query_token_id = query_token_id;
         if (block_table.empty() || head_dim == 0) return sp;
 
+        float retention = !layer_skip_ratios_.empty()
+            ? layer_skip_ratios_[std::min(layer_idx, layer_skip_ratios_.size() - 1)]
+            : retention_ratio;
+
         size_t total_blocks = block_table.size();
         size_t num_recent = std::min(recent_window_blocks, total_blocks);
         size_t historical_blocks = total_blocks - num_recent;
-        size_t top_k = std::max<size_t>(1, static_cast<size_t>(historical_blocks * retention_ratio));
+        size_t top_k = std::max<size_t>(1, static_cast<size_t>(historical_blocks * retention));
 
         size_t c_stride = kv_mgr.get_num_heads() * head_dim;
         std::vector<std::pair<float, int32_t>> scores;
@@ -75,32 +187,63 @@ public:
 
         for (size_t b = 0; b < historical_blocks; ++b) {
             int32_t blk_id = block_table[b];
-            KVBlock* blk = kv_mgr.get_block(blk_id);
-            if (!blk || !blk->k_centroid || !blk->centroid_valid) {
-                scores.push_back({0.0f, blk_id});
+            total_candidates_++;
+            SpinBlockHistory& hist = block_history_[blk_id];
+
+            // 2. SKIP DECISION
+            if (hist.is_predicted_cold &&
+                hist.score_variance < VARIANCE_EXPLORATION_THRESHOLD &&
+                exploration_roll() > EXPLORATION_PROBABILITY) {
+                float score = hist.ema_score; // shadow prediction, no compute
+                skipped_count_++;
+                scores.push_back({score, blk_id});
                 continue;
             }
-            const float* c_vec = blk->k_centroid + (layer_idx * c_stride) + (kv_head_idx * head_dim);
 
-            float dot = 0.0f;
-            size_t d = 0;
-#if defined(NEXUS_HAVE_AVX2)
-            __m256 vdot = _mm256_setzero_ps();
-            for (; d + 8 <= head_dim; d += 8) {
-                vdot = _mm256_fmadd_ps(_mm256_loadu_ps(query_vec + d), _mm256_loadu_ps(c_vec + d), vdot);
+            // 3. Otherwise ACTUALLY SCORE
+            KVBlock* blk = kv_mgr.get_block(blk_id);
+            float actual = 0.0f;
+            if (blk && blk->k_centroid && blk->centroid_valid) {
+                const float* c_vec = blk->k_centroid + (layer_idx * c_stride) + (kv_head_idx * head_dim);
+                actual = compute_centroid_dot(query_vec, c_vec, head_dim);
             }
-            alignas(32) float arr[8];
-            _mm256_store_ps(arr, vdot);
-            dot = arr[0] + arr[1] + arr[2] + arr[3] + arr[4] + arr[5] + arr[6] + arr[7];
-#endif
-            for (; d < head_dim; ++d) {
-                dot += query_vec[d] * c_vec[d];
+
+            // 4. UPDATE HISTORY using Welford-style running updates
+            if (hist.last_evaluated_step == 0 && hist.ema_score == 0.0f) {
+                hist.ema_score = actual;
+                hist.score_variance = 0.0f;
+            } else {
+                float delta = actual - hist.ema_score;
+                hist.ema_score += (1.0f - EMA_ALPHA) * delta;
+                // Running variance of |delta|, NOT naive squared diffs:
+                hist.score_variance = EMA_ALPHA * hist.score_variance
+                                    + (1.0f - EMA_ALPHA) * (std::fabs(delta) - hist.score_variance);
             }
-            // Normalize by 1/sqrt(head_dim) for consistent cross-model threshold behavior
-            float norm_factor = 1.0f / std::sqrt(static_cast<float>(head_dim));
-            scores.push_back({dot * norm_factor, blk_id});
+            hist.is_predicted_cold = (hist.ema_score < COLD_THRESHOLD);
+            hist.last_evaluated_step = static_cast<uint32_t>(current_query_step_);
+            scores.push_back({actual, blk_id});
         }
 
+        // 5. Increment current query step
+        ++current_query_step_;
+
+        // 6. BOUNDED GROWTH: every 1000 steps, sweep block_history_ and erase
+        // entries where last_evaluated_step + 1000 < current_query_step_
+        if (current_query_step_ % 1000 == 0) {
+            size_t before_sz = block_history_.size();
+            for (auto it = block_history_.begin(); it != block_history_.end(); ) {
+                if (it->second.last_evaluated_step + 1000 < current_query_step_) {
+                    it = block_history_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            size_t after_sz = block_history_.size();
+            std::cout << "[Spin Indexer] Sweep at step " << current_query_step_
+                      << ": map size " << before_sz << " -> " << after_sz << "\n";
+        }
+
+        // 7. Sort/select top-K by emitted score; populate SparsityPartition
         if (top_k < scores.size()) {
             std::partial_sort(scores.begin(), scores.begin() + top_k, scores.end(),
                               [](const auto& a, const auto& b) { return a.first > b.first; });
@@ -126,14 +269,102 @@ public:
 };
 
 // ============================================================================
+// TriAttention (Paper #7, arXiv:2604.04921) Page Scorer
+// S(i) = ||k_i|| * (center_cosine_i + sum_m alpha_m * cos(freq_m * dist))
+// Cache cos() values for the BLOCK_SIZE distinct distances per page; do not recompute per token.
+// INFERENCE: freq step 0.01f pending paper check.
+// ============================================================================
+inline float compute_triattention_page_score(
+    const TriAttentionPageMetadata& meta,
+    size_t block_start_pos,
+    size_t current_query_pos,
+    const float* head_trig_coeffs,
+    size_t num_coeffs)
+{
+    float page_score = 0.0f;
+    // Cache cos() values for the BLOCK_SIZE distinct distances per page
+    float trig_cache[BLOCK_SIZE];
+
+    for (size_t i = 0; i < BLOCK_SIZE; ++i) {
+        size_t token_pos = block_start_pos + i;
+        size_t dist = (current_query_pos >= token_pos) ? (current_query_pos - token_pos) : 0;
+        float dist_f = static_cast<float>(dist);
+
+        float sum_trig = 0.0f;
+        if (head_trig_coeffs && num_coeffs > 0) {
+            for (size_t m = 0; m < num_coeffs; ++m) {
+                // INFERENCE: frequency step 0.01f per harmonic pending paper check
+                float freq_m = static_cast<float>(m + 1) * 0.01f;
+                sum_trig += head_trig_coeffs[m] * std::cos(freq_m * dist_f);
+            }
+        }
+        trig_cache[i] = sum_trig;
+    }
+
+    for (size_t i = 0; i < BLOCK_SIZE; ++i) {
+        float norm = meta.token_norms[i];
+        if (norm <= 0.0f) continue; // Unoccupied slot
+
+        float center_cos = QuantizationKernel::fp16_to_fp32(meta.center_cosines[i]);
+        float token_score = norm * (center_cos + trig_cache[i]);
+        page_score += token_score;
+    }
+
+    return page_score;
+}
+
+// Eviction policy selector for BucketedLRUCache
+enum class EvictionPolicy {
+    LRU = 0,
+    TRIATTENTION = 1
+};
+
+// ============================================================================
 // Issue 2: Spin 64-Bucket Recency Ring LRU
 // True temporal decay with O(1) access updates, pinning support, and O(64) bounded victim scan
+// Extended with TriAttention (arXiv:2604.04921) Intrinsic Score Eviction Hook
 // ============================================================================
 class BucketedLRUCache {
 public:
     static constexpr uint32_t NUM_BUCKETS = 64;
 
     BucketedLRUCache() = default;
+
+    void set_eviction_policy(EvictionPolicy policy) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        eviction_policy_ = policy;
+    }
+
+    EvictionPolicy get_eviction_policy() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return eviction_policy_;
+    }
+
+    void set_decay_constant(float decay) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        score_decay_constant_ = decay;
+    }
+
+    float get_decay_constant() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return score_decay_constant_;
+    }
+
+    void update_intrinsic_score(int32_t block_id, float score) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        intrinsic_scores_[block_id] = {score, current_tick_};
+    }
+
+    float intrinsic_score(int32_t block_id) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = intrinsic_scores_.find(block_id);
+        if (it == intrinsic_scores_.end()) {
+            return -1.0f;
+        }
+        uint32_t ticks_since = (current_tick_ >= it->second.last_update_tick)
+            ? (current_tick_ - it->second.last_update_tick) : 0;
+        return it->second.score * std::exp(-score_decay_constant_ * static_cast<float>(ticks_since));
+    }
 
     void record_access(int32_t block_id, uint32_t ref_count = 1) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -184,6 +415,7 @@ public:
     void remove(int32_t block_id) {
         std::lock_guard<std::mutex> lock(mutex_);
         pinned_.erase(block_id);
+        intrinsic_scores_.erase(block_id);
         auto it = block_bucket_.find(block_id);
         if (it != block_bucket_.end()) {
             uint32_t old_bucket = it->second;
@@ -215,20 +447,67 @@ public:
     }
 
     // Victim selection: scans NUM_BUCKETS (64 slots) from oldest to newest tick, skipping pinned blocks
+    // If eviction_policy_ == EvictionPolicy::TRIATTENTION:
+    // Among same-recency bucket candidates, prefer LOWEST intrinsic score.
+    // Intrinsic scores decay with recency: effective = score * exp(-decay * ticks_since_update).
+    // Blocks with NO intrinsic score yet use bucket's default ordering.
     int32_t evict_next() {
         std::lock_guard<std::mutex> lock(mutex_);
         for (uint32_t i = 0; i < NUM_BUCKETS; ++i) {
             uint32_t idx = (current_tick_ + 1 + i) % NUM_BUCKETS;
-            while (!buckets_[idx].empty()) {
-                int32_t victim = buckets_[idx].front();
-                buckets_[idx].pop_front();
-                if (pinned_.count(victim)) {
-                    // Skip pinned blocks - re-queue to the end of the bucket so it is preserved
-                    buckets_[idx].push_back(victim);
-                    break;
+            auto& b_list = buckets_[idx];
+            if (b_list.empty()) continue;
+
+            if (eviction_policy_ == EvictionPolicy::LRU) {
+                // Default pure LRU ordering (identical to pre-Phase-4)
+                while (!b_list.empty()) {
+                    int32_t victim = b_list.front();
+                    b_list.pop_front();
+                    if (pinned_.count(victim)) {
+                        b_list.push_back(victim);
+                        break;
+                    }
+                    block_bucket_.erase(victim);
+                    intrinsic_scores_.erase(victim);
+                    return victim;
                 }
-                block_bucket_.erase(victim);
-                return victim;
+            } else {
+                // TriAttention Eviction Hook:
+                // Among same-recency bucket candidates, prefer LOWEST intrinsic score.
+                auto best_it = b_list.end();
+                float lowest_effective = std::numeric_limits<float>::infinity();
+                bool found_unscored = false;
+
+                for (auto it = b_list.begin(); it != b_list.end(); ++it) {
+                    int32_t blk = *it;
+                    if (pinned_.count(blk)) continue;
+
+                    auto s_it = intrinsic_scores_.find(blk);
+                    if (s_it == intrinsic_scores_.end()) {
+                        // Unscored candidate: takes bucket's default ordering if no scored candidate is lower
+                        if (!found_unscored && best_it == b_list.end()) {
+                            best_it = it;
+                            found_unscored = true;
+                        }
+                    } else {
+                        uint32_t ticks_since = (current_tick_ >= s_it->second.last_update_tick)
+                            ? (current_tick_ - s_it->second.last_update_tick) : 0;
+                        float eff = s_it->second.score * std::exp(-score_decay_constant_ * static_cast<float>(ticks_since));
+                        if (eff < lowest_effective) {
+                            lowest_effective = eff;
+                            best_it = it;
+                            found_unscored = false;
+                        }
+                    }
+                }
+
+                if (best_it != b_list.end()) {
+                    int32_t victim = *best_it;
+                    b_list.erase(best_it);
+                    block_bucket_.erase(victim);
+                    intrinsic_scores_.erase(victim);
+                    return victim;
+                }
             }
         }
         return -1; // No unpinned blocks evictable
@@ -245,10 +524,18 @@ public:
     }
 
 private:
+    struct IntrinsicScoreRecord {
+        float score = 0.0f;
+        uint32_t last_update_tick = 0;
+    };
+
     uint32_t current_tick_ = 0;
     std::array<std::deque<int32_t>, NUM_BUCKETS> buckets_;
     std::unordered_map<int32_t, uint32_t> block_bucket_;
     std::unordered_set<int32_t> pinned_;
+    std::unordered_map<int32_t, IntrinsicScoreRecord> intrinsic_scores_;
+    float score_decay_constant_ = 0.01f;
+    EvictionPolicy eviction_policy_ = EvictionPolicy::LRU;
     mutable std::mutex mutex_;
 };
 
