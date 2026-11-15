@@ -14,6 +14,24 @@ enum class TaskPhase {
     SPECULATIVE_VERIFY = 2
 };
 
+// ESP-MTP Candidate Tree for speculative decoding (arXiv:2603.17942)
+struct EspTreeNode {
+    int32_t token_id = -1;
+    float log_prob = 0.0f;
+    size_t depth = 0;
+    // Derived/diagnostic only; the flattened EspCandidateTree::parent_indices array is authoritative
+    size_t parent_idx = SIZE_MAX;
+    std::vector<size_t> children; // indices into EspCandidateTree::nodes
+};
+
+struct EspCandidateTree {
+    std::vector<EspTreeNode> nodes; // nodes[0] = root mask slot (token_id = -1)
+    size_t depth = 0;               // draft lookahead depth K
+    size_t width = 0;               // top_k per level
+    std::vector<int32_t> verification_sequence; // topological order for target verify
+    std::vector<size_t> parent_indices;         // parent position for KV cache rollback
+};
+
 struct InferenceRequest {
     std::string request_id;
     std::vector<int32_t> prompt_tokens;
@@ -28,6 +46,12 @@ struct InferenceRequest {
     uint64_t start_time_us = 0;
     uint64_t first_token_time_us = 0;
     uint64_t finish_time_us = 0;
+
+    // ESP-MTP mask-token injection & candidate tree (arXiv:2603.17942)
+    std::shared_ptr<EspCandidateTree> esp_candidate_tree;
+    std::vector<float> esp_mask_token;
+    size_t esp_draft_top_k = 10;
+    bool esp_mtp_enabled = false;
 };
 
 // Zero-copy KV transfer descriptor for Prefill-to-Decode disaggregation (arXiv:2609.23130)
