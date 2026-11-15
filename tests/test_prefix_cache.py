@@ -73,5 +73,20 @@ class TestPrefixCache(unittest.TestCase):
         self.assertLess(spin_diff, 0.50, f"Spin sparse attention diff exceeded threshold: {spin_diff}")
         engine.close()
 
+    def test_double_free_detection_guard(self):
+        import ctypes
+        try:
+            from nexus_llm.bindings import find_nexus_library
+        except ImportError:
+            from nexus_engine.python.nexus_llm.bindings import find_nexus_library
+
+        lib_path = find_nexus_library()
+        lib = ctypes.CDLL(str(lib_path))
+        lib.nexus_test_double_free_detection.restype = ctypes.c_int32
+        lib.nexus_test_double_free_detection.argtypes = []
+
+        res = lib.nexus_test_double_free_detection()
+        self.assertIn(res, [0, 1], f"Double-free guard failed with error code: {res}")
+
 if __name__ == "__main__":
     unittest.main()
