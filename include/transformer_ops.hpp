@@ -184,7 +184,9 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* attn_out               // Output: [num_heads * head_dim]
+        float* attn_out,              // Output: [num_heads * head_dim]
+        const uint8_t* token_mask = nullptr, // Optional mask: token_mask[pos] != 0 means attend
+        const TurboQuantConfig* tq_config = nullptr // Phase 5 Step 3: Optional TurboQuant packed key consumption
     ) {
         if (num_heads == 0 || num_kv_heads == 0 || head_dim == 0) return;
         size_t kv_mul = num_heads / num_kv_heads;
@@ -199,6 +201,30 @@ public:
             const float* q_h = Q + (h * head_dim);
             float* out_h = attn_out + (h * head_dim);
 
+            // Phase 5 Step 3 Design Decision 4: Query-side rotation is per (layer, head) PER STEP, NOT per block
+            alignas(32) float q_rot[128];
+            alignas(32) float s_y[128];
+            bool use_tq_query = false;
+
+            if (tq_config && (head_dim == 128 || head_dim == 64)) {
+                const int8_t* signs = tq_config->get_signs(layer_idx, kv_h);
+                const int8_t* proj_signs = tq_config->get_proj_signs(layer_idx, kv_h);
+
+                if (signs && proj_signs) {
+                    use_tq_query = true;
+                    // Rotate q_h with H D1: q_rot = FWHT(q_h, signs)
+                    std::memcpy(q_rot, q_h, head_dim * sizeof(float));
+                    fwht_rotate(q_rot, head_dim, signs);
+
+                    // Project q_rot under S = (1/sqrt(d)) H D2: s_y = FWHT(q_rot, proj_signs)
+                    std::memcpy(s_y, q_rot, head_dim * sizeof(float));
+                    fwht_rotate(s_y, head_dim, proj_signs);
+
+                    // Structural tracking of query-side rotations (Decision 4)
+                    tq_config->query_rotation_count.fetch_add(2, std::memory_order_relaxed);
+                }
+            }
+
             // FlashAttention Running State
             float m = -1e30f;       // Running max
             float l = 0.0f;         // Running sum of exponentials
@@ -209,53 +235,85 @@ public:
             for (size_t blk_idx = 0; blk_idx < block_table.size() && tokens_processed < total_tokens; ++blk_idx) {
                 int32_t blk_id = block_table[blk_idx];
                 KVBlock* blk = kv_mgr.get_block(blk_id);
-                if (!blk || !blk->key_data || !blk->value_data) {
+                if (!blk || !blk->value_data) {
+                    tokens_processed += BLOCK_SIZE;
+                    continue;
+                }
+                // Under compact mode, key_data == nullptr is legal for version-1 blocks.
+                // An unquantized block (version != 1) must have valid key_data.
+                if (blk->kv_quant_version != 1 && !blk->key_data) {
                     tokens_processed += BLOCK_SIZE;
                     continue;
                 }
 
                 size_t valid_in_block = std::min(BLOCK_SIZE, total_tokens - tokens_processed);
                 size_t stride = num_kv_heads * BLOCK_SIZE * head_dim;
-                const float* k_base = blk->key_data + (layer_idx * stride) + (kv_h * BLOCK_SIZE * head_dim);
                 const float* v_base = blk->value_data + (layer_idx * stride) + (kv_h * BLOCK_SIZE * head_dim);
 
+                // Per-block TurboQuant dispatch (Design Decision 1):
+                // Read packed data ONLY when blk->kv_quant_version == 1 and query transforms are available
+                const bool is_packed_block = (use_tq_query && blk->kv_quant_version == 1 && blk->turboquant_data != nullptr);
+                size_t packed_stride = (head_dim == 128) ? sizeof(TurboQuantTokenVector128) : sizeof(TurboQuantTokenVector64);
+                size_t base_vec_idx = (layer_idx * num_kv_heads * BLOCK_SIZE) + (kv_h * BLOCK_SIZE);
+                const uint8_t* blk_packed_base = is_packed_block ? (blk->turboquant_data + (base_vec_idx * packed_stride)) : nullptr;
+                const float* k_base = (!is_packed_block && blk->key_data) ? (blk->key_data + (layer_idx * stride) + (kv_h * BLOCK_SIZE * head_dim)) : nullptr;
+
+                // Step 4 Consistency assertion: compact blocks must have key_data == nullptr
+                assert(!(blk->is_compact_mode && blk->key_data != nullptr) &&
+                       "Consistency guard: compact block must have key_data == nullptr");
+
                 for (size_t slot = 0; slot < valid_in_block; ++slot) {
-                    const float* k_vec = k_base + (slot * head_dim);
+                    size_t global_token_idx = tokens_processed + slot;
+                    if (token_mask && token_mask[global_token_idx] == 0) {
+                        continue; // Masked out by tree attention mask
+                    }
                     const float* v_vec = v_base + (slot * head_dim);
 
                     // 1. Compute dot product: Q_h . K_vec
                     float dot = 0.0f;
+                    if (is_packed_block && blk_packed_base) {
+                        const uint8_t* slot_packed = blk_packed_base + (slot * packed_stride);
+                        if (head_dim == 128) {
+                            const auto& packed_k = *reinterpret_cast<const TurboQuantTokenVector128*>(slot_packed);
+                            dot = turboquant_dot_128(q_rot, s_y, packed_k);
+                        } else {
+                            const auto& packed_k = *reinterpret_cast<const TurboQuantTokenVector64*>(slot_packed);
+                            dot = turboquant_dot_64(q_rot, s_y, packed_k);
+                        }
+                    } else {
+                        const float* k_vec = k_base + (slot * head_dim);
 #if defined(NEXUS_HAVE_AVX2)
-                    __m256 vdot = _mm256_setzero_ps();
-                    size_t d = 0;
-                    for (; d + 8 <= head_dim; d += 8) {
-                        __m256 q_v = _mm256_loadu_ps(q_h + d);
-                        __m256 k_v = _mm256_loadu_ps(k_vec + d);
-                        vdot = _mm256_fmadd_ps(q_v, k_v, vdot);
-                    }
-                    alignas(32) float tmp[8];
-                    _mm256_storeu_ps(tmp, vdot);
-                    dot = tmp[0] + tmp[1] + tmp[2] + tmp[3] + tmp[4] + tmp[5] + tmp[6] + tmp[7];
-                    for (; d < head_dim; ++d) {
-                        dot += q_h[d] * k_vec[d];
-                    }
+                        __m256 vdot = _mm256_setzero_ps();
+                        size_t d = 0;
+                        for (; d + 8 <= head_dim; d += 8) {
+                            __m256 q_v = _mm256_loadu_ps(q_h + d);
+                            __m256 k_v = _mm256_loadu_ps(k_vec + d);
+                            vdot = _mm256_fmadd_ps(q_v, k_v, vdot);
+                        }
+                        alignas(32) float tmp[8];
+                        _mm256_storeu_ps(tmp, vdot);
+                        dot = tmp[0] + tmp[1] + tmp[2] + tmp[3] + tmp[4] + tmp[5] + tmp[6] + tmp[7];
+                        for (; d < head_dim; ++d) {
+                            dot += q_h[d] * k_vec[d];
+                        }
 #elif defined(NEXUS_HAVE_ARM_NEON)
-                    float32x4_t vdot = vdupq_n_f32(0.0f);
-                    size_t d = 0;
-                    for (; d + 4 <= head_dim; d += 4) {
-                        float32x4_t q_v = vld1q_f32(q_h + d);
-                        float32x4_t k_v = vld1q_f32(k_vec + d);
-                        vdot = vmlaq_f32(vdot, q_v, k_v);
-                    }
-                    dot = vaddvq_f32(vdot);
-                    for (; d < head_dim; ++d) {
-                        dot += q_h[d] * k_vec[d];
-                    }
+                        float32x4_t vdot = vdupq_n_f32(0.0f);
+                        size_t d = 0;
+                        for (; d + 4 <= head_dim; d += 4) {
+                            float32x4_t q_v = vld1q_f32(q_h + d);
+                            float32x4_t k_v = vld1q_f32(k_vec + d);
+                            vdot = vmlaq_f32(vdot, q_v, k_v);
+                        }
+                        dot = vaddvq_f32(vdot);
+                        for (; d < head_dim; ++d) {
+                            dot += q_h[d] * k_vec[d];
+                        }
 #else
-                    for (size_t d = 0; d < head_dim; ++d) {
-                        dot += q_h[d] * k_vec[d];
-                    }
+                        for (size_t d = 0; d < head_dim; ++d) {
+                            dot += q_h[d] * k_vec[d];
+                        }
 #endif
+                    }
                     float s = dot * scale;
 
                     // 2. Online Softmax update (FlashAttention §3)
@@ -346,14 +404,15 @@ public:
         size_t num_kv_heads,
         size_t head_dim,
         float* attn_out,
-        const SpinConfig& cfg = SpinConfig()
+        const SpinConfig& cfg = SpinConfig(),
+        const TurboQuantConfig* tq_config = nullptr
     ) {
         if (num_heads == 0 || num_kv_heads == 0 || head_dim == 0 || block_table.empty()) return;
         size_t total_blocks = block_table.size();
 
         // Small sequence fast-path: dense paged attention
         if (total_blocks <= cfg.min_blocks_for_pruning) {
-            paged_attention_decode(Q, block_table, kv_mgr, layer_idx, seq_len, num_heads, num_kv_heads, head_dim, attn_out);
+            paged_attention_decode(Q, block_table, kv_mgr, layer_idx, seq_len, num_heads, num_kv_heads, head_dim, attn_out, nullptr, tq_config);
             return;
         }
 
@@ -371,6 +430,27 @@ public:
             size_t kv_h = h / kv_mul;
             const float* q_h = Q + (h * head_dim);
             float* out_h = attn_out + (h * head_dim);
+
+            // Phase 5 Step 3 Design Decision 4: Query-side rotation is per (layer, head) PER STEP, NOT per block
+            alignas(32) float q_rot[128];
+            alignas(32) float s_y[128];
+            bool use_tq_query = false;
+
+            if (tq_config && (head_dim == 128 || head_dim == 64)) {
+                const int8_t* signs = tq_config->get_signs(layer_idx, kv_h);
+                const int8_t* proj_signs = tq_config->get_proj_signs(layer_idx, kv_h);
+
+                if (signs && proj_signs) {
+                    use_tq_query = true;
+                    std::memcpy(q_rot, q_h, head_dim * sizeof(float));
+                    fwht_rotate(q_rot, head_dim, signs);
+
+                    std::memcpy(s_y, q_rot, head_dim * sizeof(float));
+                    fwht_rotate(s_y, head_dim, proj_signs);
+
+                    tq_config->query_rotation_count.fetch_add(2, std::memory_order_relaxed);
+                }
+            }
 
             // Stage 1: Coarse Centroid Filter across historical blocks
             std::vector<std::pair<float, int32_t>> scores;
@@ -415,30 +495,51 @@ public:
 
             auto evaluate_block = [&](int32_t blk_id) {
                 KVBlock* blk = kv_mgr.get_block(blk_id);
-                if (!blk || !blk->key_data || !blk->value_data || blk->tokens_occupied == 0) return;
+                if (!blk || !blk->value_data || blk->tokens_occupied == 0) return;
+                if (blk->kv_quant_version != 1 && !blk->key_data) return;
 
                 size_t stride = num_kv_heads * BLOCK_SIZE * head_dim;
-                const float* k_base = blk->key_data + (layer_idx * stride) + (kv_h * BLOCK_SIZE * head_dim);
                 const float* v_base = blk->value_data + (layer_idx * stride) + (kv_h * BLOCK_SIZE * head_dim);
 
+                // Per-block TurboQuant dispatch (Design Decision 1)
+                const bool is_packed_block = (use_tq_query && blk->kv_quant_version == 1 && blk->turboquant_data != nullptr);
+                size_t packed_stride = (head_dim == 128) ? sizeof(TurboQuantTokenVector128) : sizeof(TurboQuantTokenVector64);
+                size_t base_vec_idx = (layer_idx * num_kv_heads * BLOCK_SIZE) + (kv_h * BLOCK_SIZE);
+                const uint8_t* blk_packed_base = is_packed_block ? (blk->turboquant_data + (base_vec_idx * packed_stride)) : nullptr;
+                const float* k_base = (!is_packed_block && blk->key_data) ? (blk->key_data + (layer_idx * stride) + (kv_h * BLOCK_SIZE * head_dim)) : nullptr;
+
+                assert(!(blk->is_compact_mode && blk->key_data != nullptr) &&
+                       "Consistency guard: compact block must have key_data == nullptr");
+
                 for (size_t slot = 0; slot < blk->tokens_occupied; ++slot) {
-                    const float* k_vec = k_base + (slot * head_dim);
                     const float* v_vec = v_base + (slot * head_dim);
 
                     float dot = 0.0f;
+                    if (is_packed_block && blk_packed_base) {
+                        const uint8_t* slot_packed = blk_packed_base + (slot * packed_stride);
+                        if (head_dim == 128) {
+                            const auto& packed_k = *reinterpret_cast<const TurboQuantTokenVector128*>(slot_packed);
+                            dot = turboquant_dot_128(q_rot, s_y, packed_k);
+                        } else {
+                            const auto& packed_k = *reinterpret_cast<const TurboQuantTokenVector64*>(slot_packed);
+                            dot = turboquant_dot_64(q_rot, s_y, packed_k);
+                        }
+                    } else {
+                        const float* k_vec = k_base + (slot * head_dim);
 #if defined(NEXUS_HAVE_AVX2)
-                    __m256 vdot = _mm256_setzero_ps();
-                    size_t d = 0;
-                    for (; d + 8 <= head_dim; d += 8) {
-                        vdot = _mm256_fmadd_ps(_mm256_loadu_ps(q_h + d), _mm256_loadu_ps(k_vec + d), vdot);
-                    }
-                    alignas(32) float arr[8];
-                    _mm256_store_ps(arr, vdot);
-                    dot = arr[0] + arr[1] + arr[2] + arr[3] + arr[4] + arr[5] + arr[6] + arr[7];
-                    for (; d < head_dim; ++d) dot += q_h[d] * k_vec[d];
+                        __m256 vdot = _mm256_setzero_ps();
+                        size_t d = 0;
+                        for (; d + 8 <= head_dim; d += 8) {
+                            vdot = _mm256_fmadd_ps(_mm256_loadu_ps(q_h + d), _mm256_loadu_ps(k_vec + d), vdot);
+                        }
+                        alignas(32) float arr[8];
+                        _mm256_store_ps(arr, vdot);
+                        dot = arr[0] + arr[1] + arr[2] + arr[3] + arr[4] + arr[5] + arr[6] + arr[7];
+                        for (; d < head_dim; ++d) dot += q_h[d] * k_vec[d];
 #else
-                    for (size_t d = 0; d < head_dim; ++d) dot += q_h[d] * k_vec[d];
+                        for (size_t d = 0; d < head_dim; ++d) dot += q_h[d] * k_vec[d];
 #endif
+                    }
                     float s = dot * scale;
                     float m_prev = m;
                     float m_new = (s > m_prev) ? s : m_prev;

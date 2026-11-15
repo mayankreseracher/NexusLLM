@@ -1,6 +1,7 @@
 #pragma once
 
 #include "nexus_common.hpp"
+#include <random>
 
 namespace nexus {
 
@@ -67,6 +68,25 @@ public:
         uint32_t val = sign | (w + (0x70 << 23));
         std::memcpy(&out, &val, 4);
         return out;
+    }
+
+    // Helper: Convert FP32 float to FP16 uint16_t
+    // NEEDS: hardware/F16C-accelerated fp32_to_fp16 conversion helper (implemented IEEE 754 software fallback)
+    static inline uint16_t fp32_to_fp16(float f) {
+        uint32_t x;
+        std::memcpy(&x, &f, sizeof(float));
+        uint32_t sign = (x >> 16) & 0x8000;
+        int32_t exp = static_cast<int32_t>((x >> 23) & 0xff) - 127 + 15;
+        uint32_t mant = x & 0x7fffff;
+
+        if (exp <= 0) {
+            if (exp < -10) return static_cast<uint16_t>(sign);
+            mant = (mant | 0x800000) >> (1 - exp);
+            return static_cast<uint16_t>(sign | ((mant + 0x1000) >> 13));
+        } else if (exp >= 31) {
+            return static_cast<uint16_t>(sign | 0x7c00); // Saturation / Inf
+        }
+        return static_cast<uint16_t>(sign | (exp << 10) | ((mant + 0x1000) >> 13));
     }
 
     // Dequantize INT4 AWQ packed array into float32
@@ -152,5 +172,156 @@ public:
                                 size_t rows,
                                 size_t cols);
 };
+
+// ============================================================================
+// TurboQuant (Paper #3, arXiv:2504.19874) - 2-bit + 1-bit QJL Representation
+// Pure kernels + numerics (Step 1: Storage neutral, flag-gated default OFF)
+// ============================================================================
+
+template <size_t HeadDim = 128>
+struct alignas(16) TurboQuantTokenVector {
+    static constexpr size_t HEAD_DIM = HeadDim;
+    static constexpr size_t COARSE_BYTES = HeadDim / 4;  // 2-bit codebook indices (4 per byte)
+    static constexpr size_t QJL_BYTES = HeadDim / 8;     // 1-bit residual signs (8 per byte)
+
+    uint8_t q_coarse[COARSE_BYTES];  // 2-bit codebook indices
+    uint8_t q_qjl[QJL_BYTES];        // 1-bit residual signs
+    float   key_norm = 0.0f;         // pre-rotation L2 norm
+    float   residual_norm = 0.0f;    // residual L2 norm gamma = ||r||_2
+};
+
+using TurboQuantTokenVector128 = TurboQuantTokenVector<128>;
+using TurboQuantTokenVector64 = TurboQuantTokenVector<64>;
+
+// Model-level TurboQuant Configuration (Sign Seeds owned by model, never per-block)
+struct TurboQuantConfig {
+    size_t num_layers = 0;
+    size_t num_heads = 0;
+    size_t head_dim = 128;
+    uint64_t master_seed = 1337;
+    std::vector<uint64_t> sign_seeds;
+    std::vector<std::vector<int8_t>> signs;
+    std::vector<uint64_t> proj_seeds;
+    std::vector<std::vector<int8_t>> proj_signs;
+    bool enabled = false;
+
+    void init(size_t layers, size_t heads, size_t dim, uint64_t seed = 1337) {
+        num_layers = layers;
+        num_heads = heads;
+        head_dim = dim;
+        master_seed = seed;
+        size_t total = num_layers * num_heads;
+        sign_seeds.resize(total);
+        signs.resize(total, std::vector<int8_t>(head_dim));
+        proj_seeds.resize(total);
+        proj_signs.resize(total, std::vector<int8_t>(head_dim));
+
+        std::mt19937_64 master_rng(master_seed);
+        for (size_t i = 0; i < total; ++i) {
+            sign_seeds[i] = master_rng();
+            std::mt19937_64 head_rng(sign_seeds[i]);
+            for (size_t d = 0; d < head_dim; ++d) {
+                signs[i][d] = (head_rng() & 1) ? 1 : -1;
+            }
+        }
+        for (size_t i = 0; i < total; ++i) {
+            proj_seeds[i] = master_rng();
+            std::mt19937_64 proj_rng(proj_seeds[i]);
+            for (size_t d = 0; d < head_dim; ++d) {
+                proj_signs[i][d] = (proj_rng() & 1) ? 1 : -1;
+            }
+        }
+    }
+
+    const int8_t* get_signs(size_t layer, size_t head) const {
+        size_t idx = layer * num_heads + head;
+        return (idx < signs.size()) ? signs[idx].data() : nullptr;
+    }
+
+    const int8_t* get_proj_signs(size_t layer, size_t head) const {
+        size_t idx = layer * num_heads + head;
+        return (idx < proj_signs.size()) ? proj_signs[idx].data() : nullptr;
+    }
+
+    // Phase 5 Step 3 Design Decision 4: Structural tracking of query-side rotations
+    mutable std::atomic<uint64_t> query_rotation_count{0};
+
+    TurboQuantConfig() = default;
+    TurboQuantConfig(const TurboQuantConfig& other) {
+        num_layers = other.num_layers;
+        num_heads = other.num_heads;
+        head_dim = other.head_dim;
+        master_seed = other.master_seed;
+        sign_seeds = other.sign_seeds;
+        signs = other.signs;
+        proj_seeds = other.proj_seeds;
+        proj_signs = other.proj_signs;
+        enabled = other.enabled;
+        query_rotation_count.store(other.query_rotation_count.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    }
+    TurboQuantConfig& operator=(const TurboQuantConfig& other) {
+        if (this != &other) {
+            num_layers = other.num_layers;
+            num_heads = other.num_heads;
+            head_dim = other.head_dim;
+            master_seed = other.master_seed;
+            sign_seeds = other.sign_seeds;
+            signs = other.signs;
+            proj_seeds = other.proj_seeds;
+            proj_signs = other.proj_signs;
+            enabled = other.enabled;
+            query_rotation_count.store(other.query_rotation_count.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        }
+        return *this;
+    }
+
+    void reset_query_rotation_count() const { query_rotation_count.store(0, std::memory_order_relaxed); }
+    uint64_t get_query_rotation_count() const { return query_rotation_count.load(std::memory_order_relaxed); }
+};
+
+// Fast Walsh-Hadamard Transform (FWHT) randomized rotation: R = (1/sqrt(d)) * H * D
+// In-place, O(d log d), strictly orthonormal (R^T R = I)
+void fwht_rotate(float* vec, size_t head_dim, const int8_t* signs);
+
+// TurboQuant Quantize Key (pure functions)
+TurboQuantTokenVector128 turboquant_quantize_key_128(
+    const float* key_fp32,
+    const int8_t* signs,
+    const int8_t* proj_signs = nullptr
+);
+
+TurboQuantTokenVector64 turboquant_quantize_key_64(
+    const float* key_fp32,
+    const int8_t* signs,
+    const int8_t* proj_signs = nullptr
+);
+
+// TurboQuant Dequantize-Dot Kernel (pure functions)
+// Evaluates: coarse dot + QJL real-valued random projection correction
+float turboquant_dot_128(
+    const float* query_rotated_fp32,
+    const TurboQuantTokenVector128& packed,
+    const int8_t* proj_signs = nullptr
+);
+
+float turboquant_dot_64(
+    const float* query_rotated_fp32,
+    const TurboQuantTokenVector64& packed,
+    const int8_t* proj_signs = nullptr
+);
+
+// Precomputed query transform overloads per Phase 5 Step 3 Design Decision 4:
+// Evaluates dot product where q_rot and s_y (S * q_rot) are computed once per (layer, head)
+float turboquant_dot_128(
+    const float* query_rotated_fp32,
+    const float* query_projected_fp32,
+    const TurboQuantTokenVector128& packed
+);
+
+float turboquant_dot_64(
+    const float* query_rotated_fp32,
+    const float* query_projected_fp32,
+    const TurboQuantTokenVector64& packed
+);
 
 } // namespace nexus

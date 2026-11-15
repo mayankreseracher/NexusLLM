@@ -39,9 +39,10 @@ void DisaggregatedControlPlane::submit_request(std::shared_ptr<InferenceRequest>
         std::chrono::high_resolution_clock::now().time_since_epoch()).count();
     
     // Check Radix prefix cache for instant prefix match
-    auto [matched_tokens, matched_blocks] = kv_mgr_->match_prefix(req->prompt_tokens);
-    req->processed_tokens = matched_tokens;
-    req->assigned_block_ids = matched_blocks;
+    auto [matched_tokens, usable_tokens, lease] = kv_mgr_->match_prefix(req->prompt_tokens);
+    req->processed_tokens = usable_tokens;
+    req->assigned_block_ids = lease.ids();
+    lease.commit_to_tree();
 
     // Allocate any additional blocks needed for the remaining uncached prompt tokens
     size_t total_blocks_needed = (req->prompt_tokens.size() + BLOCK_SIZE - 1) / BLOCK_SIZE;

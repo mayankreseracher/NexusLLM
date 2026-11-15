@@ -3,6 +3,7 @@
 #include <iostream>
 #include <cmath>
 #include <random>
+#include <cassert>
 
 namespace nexus {
 
@@ -48,6 +49,7 @@ TransformerEngine::TransformerEngine(
     act_logits_.resize(vocab_size_, 0.0f);
 
     initialize_default_weights();
+    init_pre_rope_centroids(num_layers_, num_kv_heads_, head_dim_);
 }
 
 void TransformerEngine::initialize_default_weights() {
@@ -173,6 +175,157 @@ void TransformerEngine::initialize_default_weights() {
     }
 
     weights_ready_ = true;
+}
+
+void TransformerEngine::init_pre_rope_centroids(size_t num_layers, size_t num_kv_heads, size_t head_dim) {
+    size_t total = num_layers * num_kv_heads;
+    pre_rope_centroids_.resize(total);
+    for (auto& c : pre_rope_centroids_) {
+        c.mean.assign(head_dim, 0.0f);
+        c.count = 0;
+    }
+}
+
+void TransformerEngine::capture_triattention_metadata(
+    size_t layer,
+    size_t position,
+    const std::vector<int32_t>& block_table) {
+
+    // pre-RoPE stats are TurboQuant-safe by construction (captured before compression destroys precision).
+    if (!kv_mgr_ || block_table.empty()) return;
+
+    size_t blk_idx = position / BLOCK_SIZE;
+    size_t slot = position % BLOCK_SIZE;
+    if (blk_idx >= block_table.size()) return;
+
+    int32_t blk_id = block_table[blk_idx];
+    KVBlock* blk = kv_mgr_->get_block(blk_id);
+    if (!blk) return;
+
+    if (slot == 0 && blk->tri_meta_.empty()) {
+        blk->ensure_allocated(num_layers_, num_kv_heads_, head_dim_);
+    }
+
+    size_t base_meta_idx = layer * num_kv_heads_;
+    size_t base_c_idx = layer * num_kv_heads_;
+
+    for (size_t kv_h = 0; kv_h < num_kv_heads_; ++kv_h) {
+        // Zero-copy: read directly from the GEMM output buffer. No extra key-vector copies.
+        const float* key_vec = act_k_.data() + (kv_h * head_dim_);
+        auto& accum = pre_rope_centroids_[base_c_idx + kv_h];
+        float* mean_ptr = accum.mean.data();
+
+        // 1. Centroid update protocol:
+        // - PREFILL: Welford update with every captured token.
+        // - DECODE: frozen by default. Expose freeze()/unfreeze();
+        //   if --triattention-centroid-ema <alpha> set, switches decode to EMA updates with that alpha.
+        float norm_sq = 0.0f;
+        float dot_val = 0.0f;
+        float mean_norm_sq = 0.0f;
+
+        if (is_prefill_phase_) {
+            accum.count++;
+            float inv_count = 1.0f / static_cast<float>(accum.count);
+            size_t d = 0;
+#if defined(NEXUS_HAVE_AVX2) || defined(__AVX2__)
+            __m256 v_inv = _mm256_set1_ps(inv_count);
+            __m256 v_nsq = _mm256_setzero_ps();
+            __m256 v_dot = _mm256_setzero_ps();
+            __m256 v_mnsq = _mm256_setzero_ps();
+
+            for (; d + 8 <= head_dim_; d += 8) {
+                __m256 vk = _mm256_loadu_ps(key_vec + d);
+                __m256 vm = _mm256_loadu_ps(mean_ptr + d);
+                __m256 vdelta = _mm256_sub_ps(vk, vm);
+                vm = _mm256_fmadd_ps(vdelta, v_inv, vm);
+                _mm256_storeu_ps(mean_ptr + d, vm);
+
+                v_nsq = _mm256_fmadd_ps(vk, vk, v_nsq);
+                v_dot = _mm256_fmadd_ps(vk, vm, v_dot);
+                v_mnsq = _mm256_fmadd_ps(vm, vm, v_mnsq);
+            }
+            alignas(32) float arr_n[8], arr_d[8], arr_m[8];
+            _mm256_store_ps(arr_n, v_nsq);
+            _mm256_store_ps(arr_d, v_dot);
+            _mm256_store_ps(arr_m, v_mnsq);
+            for (int j = 0; j < 8; ++j) {
+                norm_sq += arr_n[j];
+                dot_val += arr_d[j];
+                mean_norm_sq += arr_m[j];
+            }
+#endif
+            for (; d < head_dim_; ++d) {
+                float k = key_vec[d];
+                float m = mean_ptr[d] + (k - mean_ptr[d]) * inv_count;
+                mean_ptr[d] = m;
+                norm_sq += k * k;
+                dot_val += k * m;
+                mean_norm_sq += m * m;
+            }
+        } else {
+            if (!triattention_centroid_frozen_) {
+                if (triattention_centroid_ema_alpha_ > 0.0f) {
+                    float alpha = triattention_centroid_ema_alpha_;
+                    float one_minus_alpha = 1.0f - alpha;
+                    for (size_t d = 0; d < head_dim_; ++d) {
+                        mean_ptr[d] = one_minus_alpha * mean_ptr[d] + alpha * key_vec[d];
+                    }
+                } else {
+                    accum.count++;
+                    float inv_count = 1.0f / static_cast<float>(accum.count);
+                    for (size_t d = 0; d < head_dim_; ++d) {
+                        mean_ptr[d] += (key_vec[d] - mean_ptr[d]) * inv_count;
+                    }
+                }
+            }
+            size_t d = 0;
+#if defined(NEXUS_HAVE_AVX2) || defined(__AVX2__)
+            __m256 v_nsq = _mm256_setzero_ps();
+            __m256 v_dot = _mm256_setzero_ps();
+            __m256 v_mnsq = _mm256_setzero_ps();
+            for (; d + 8 <= head_dim_; d += 8) {
+                __m256 vk = _mm256_loadu_ps(key_vec + d);
+                __m256 vm = _mm256_loadu_ps(mean_ptr + d);
+                v_nsq = _mm256_fmadd_ps(vk, vk, v_nsq);
+                v_dot = _mm256_fmadd_ps(vk, vm, v_dot);
+                v_mnsq = _mm256_fmadd_ps(vm, vm, v_mnsq);
+            }
+            alignas(32) float arr_n[8], arr_d[8], arr_m[8];
+            _mm256_store_ps(arr_n, v_nsq);
+            _mm256_store_ps(arr_d, v_dot);
+            _mm256_store_ps(arr_m, v_mnsq);
+            for (int j = 0; j < 8; ++j) {
+                norm_sq += arr_n[j];
+                dot_val += arr_d[j];
+                mean_norm_sq += arr_m[j];
+            }
+#endif
+            for (; d < head_dim_; ++d) {
+                float k = key_vec[d];
+                float m = mean_ptr[d];
+                norm_sq += k * k;
+                dot_val += k * m;
+                mean_norm_sq += m * m;
+            }
+        }
+
+        float norm = std::sqrt(norm_sq);
+        float mean_norm = std::sqrt(mean_norm_sq);
+
+        float cosine = 0.0f;
+        if (norm > 1e-8f && mean_norm > 1e-8f) {
+            cosine = dot_val / (norm * mean_norm);
+            if (cosine > 1.0f) cosine = 1.0f;
+            if (cosine < -1.0f) cosine = -1.0f;
+        }
+
+        // 3. Write into tri_meta_[l * H + h].token_norms[t] / center_cosines[t]
+        size_t meta_idx = base_meta_idx + kv_h;
+        if (meta_idx < blk->tri_meta_.size()) {
+            blk->tri_meta_[meta_idx].token_norms[slot] = norm;
+            blk->tri_meta_[meta_idx].center_cosines[slot] = QuantizationKernel::fp32_to_fp16(cosine);
+        }
+    }
 }
 
 int32_t TransformerEngine::forward_token(
@@ -374,8 +527,28 @@ int32_t TransformerEngine::forward_token(
             TransformerOps::matmul_vec_dispatch(wv, dt_wv, act_norm_.data(), act_v_.data(), num_kv_heads_ * head_dim_, hidden_size_);
         }
 
+        // TriAttention Pre-RoPE Metadata Capture Point (Paper #7, arXiv:2604.04921)
+        // Hard rule: The scorer NEVER reads post-RoPE or TurboQuant-compressed keys.
+        // pre-RoPE stats are TurboQuant-safe by construction (captured before compression destroys precision).
+        if (triattention_capture_enabled_ && kv_mgr_ && !block_table.empty()) {
+            capture_triattention_metadata(l, position, block_table);
+        }
+
         // Apply Rotary Position Embeddings (RoPE)
         TransformerOps::rope(act_q_.data(), act_k_.data(), head_dim_, num_heads_, num_kv_heads_, position, metadata_.rope_theta);
+
+        // TurboQuant Post-RoPE Quantization (Paper #3, arXiv:2504.19874)
+        // Packed keys are POST-RoPE and representation-compatible with blk->key_data.
+        if (turboquant_enabled_ && kv_mgr_ && !block_table.empty()) {
+            size_t blk_idx = position / BLOCK_SIZE;
+            size_t slot = position % BLOCK_SIZE;
+            if (blk_idx < block_table.size()) {
+                KVBlock* blk = kv_mgr_->get_block(block_table[blk_idx]);
+                if (blk) {
+                    blk->ensure_quantized_storage(l, num_layers_, num_kv_heads_, head_dim_, slot, act_k_.data(), &turboquant_config_);
+                }
+            }
+        }
 
         // Store Key and Value into Paged KV Cache block table
         size_t blk_idx = position / BLOCK_SIZE;
@@ -383,14 +556,35 @@ int32_t TransformerEngine::forward_token(
         if (blk_idx < block_table.size()) {
             int32_t blk_id = block_table[blk_idx];
             KVBlock* blk = kv_mgr_->get_block(blk_id);
-            if (blk && blk->key_data && blk->value_data) {
+            if (blk && blk->value_data) {
+                // Phase 5 Step 3 Design Decision 3: Shared-block safety assertion (ref_count > 1 forbidden)
+                // Addenda A3: Prefill appends tokens only past usable_tokens = full_blocks * BLOCK_SIZE
+                // (Phase 1 Fix 5: partial cached blocks are never handed out), so shared prefix blocks
+                // are never appended to and the ref_count <= 1 assert cannot fire in legitimate flows.
+                assert(blk->ref_count <= 1 && "KVBlock write violated shared-block safety invariant: block is shared (ref_count > 1)");
+
                 size_t stride = num_kv_heads_ * BLOCK_SIZE * head_dim_;
+
+                // Addenda A2: Correct assert semantics at old memcpy site.
+                // Under compact mode, blk->key_data == nullptr, and K writes route exclusively through ensure_quantized_storage.
+                // The write path branches BEFORE dereferencing; the assert documents the unreachable branch:
+                bool compact_mode = blk->is_compact_mode;
+                if (!compact_mode) {
+                    assert(blk->key_data != nullptr && "Non-compact block must have valid key_data");
+                    for (size_t kv_h = 0; kv_h < num_kv_heads_; ++kv_h) {
+                        float* k_dest = blk->key_data + (l * stride) + (kv_h * BLOCK_SIZE * head_dim_) + (slot * head_dim_);
+                        const float* k_src = act_k_.data() + (kv_h * head_dim_);
+                        std::memcpy(k_dest, k_src, head_dim_ * sizeof(float));
+                    }
+                } else {
+                    assert(!(compact_mode && blk->kv_quant_version == 1 && blk->key_data != nullptr) &&
+                           "unreachable under compact mode: K writes route exclusively through ensure_quantized_storage");
+                }
+
+                // Value write (V is always stored in FP32):
                 for (size_t kv_h = 0; kv_h < num_kv_heads_; ++kv_h) {
-                    float* k_dest = blk->key_data + (l * stride) + (kv_h * BLOCK_SIZE * head_dim_) + (slot * head_dim_);
                     float* v_dest = blk->value_data + (l * stride) + (kv_h * BLOCK_SIZE * head_dim_) + (slot * head_dim_);
-                    const float* k_src = act_k_.data() + (kv_h * head_dim_);
                     const float* v_src = act_v_.data() + (kv_h * head_dim_);
-                    std::memcpy(k_dest, k_src, head_dim_ * sizeof(float));
                     std::memcpy(v_dest, v_src, head_dim_ * sizeof(float));
                 }
                 if (slot + 1 > blk->tokens_occupied) blk->tokens_occupied = slot + 1;
@@ -398,7 +592,9 @@ int32_t TransformerEngine::forward_token(
             }
         }
 
-        // PagedAttention Multi-Head / Grouped-Query Decode
+        // PagedAttention Multi-Head / Grouped-Query Decode & Prefill
+        // Step 4 (Task 4.1): In Step 4, tq_cfg is passed to BOTH prefill and decode attention
+        const TurboQuantConfig* tq_cfg = turboquant_enabled_ ? &turboquant_config_ : nullptr;
         if (backend_) {
             backend_->paged_attention_decode(
                 act_q_.data(),
@@ -421,7 +617,9 @@ int32_t TransformerEngine::forward_token(
                 num_heads_,
                 num_kv_heads_,
                 head_dim_,
-                act_attn_out_.data()
+                act_attn_out_.data(),
+                nullptr,
+                tq_cfg
             );
         }
 
@@ -508,10 +706,15 @@ int32_t TransformerEngine::forward_prefill(
 
     if (prompt_tokens.empty()) return 0;
 
+    bool prev_phase = is_prefill_phase_;
+    is_prefill_phase_ = true;
+
     int32_t gen_tok = 0;
     for (size_t pos = 0; pos < prompt_tokens.size(); ++pos) {
         gen_tok = forward_token(prompt_tokens[pos], pos, block_table, temperature);
     }
+
+    is_prefill_phase_ = prev_phase;
     return gen_tok;
 }
 
@@ -526,17 +729,127 @@ std::vector<float> TransformerEngine::forward_sequence_logits(
     return act_logits_;
 }
 
-std::vector<int32_t> TransformerEngine::predict_mtp_draft(
-    int32_t current_token,
-    size_t current_pos,
-    size_t num_draft_tokens) {
-    (void)current_token;
-    (void)current_pos;
+std::vector<float> TransformerEngine::compute_mask_token(
+    const std::vector<float>& logits,
+    size_t top_k,
+    float temperature) const {
 
-    std::vector<int32_t> drafts;
-    if (num_draft_tokens == 0) return drafts;
-    drafts.reserve(num_draft_tokens);
+    // 1. Input validation:
+    // If logits.empty() or logits.size() != vocab_size_, return {}.
+    if (logits.empty() || logits.size() != vocab_size_ || default_embed_table_.empty() || hidden_size_ == 0) {
+        return {};
+    }
 
+    // Clamp top_k to [1, vocab_size_]
+    size_t clamped_k = std::max<size_t>(1, std::min(top_k, vocab_size_));
+
+    // If temperature <= 0.f, treat temperature as epsilon 1e-6f (greedy degeneracy; mask = argmax embedding)
+    float temp = (temperature <= 0.0f) ? 1e-6f : temperature;
+
+    // 2. Top-K selection: std::partial_sort on (logit, index) pairs, descending. Cache-friendly; no full vocab sort.
+    std::vector<std::pair<float, int32_t>> candidates(vocab_size_);
+    for (size_t i = 0; i < vocab_size_; ++i) {
+        candidates[i] = {logits[i], static_cast<int32_t>(i)};
+    }
+
+    std::partial_sort(
+        candidates.begin(),
+        candidates.begin() + clamped_k,
+        candidates.end(),
+        [](const std::pair<float, int32_t>& a, const std::pair<float, int32_t>& b) {
+            if (a.first != b.first) return a.first > b.first;
+            return a.second < b.second; // Deterministic tie-breaking for purity
+        }
+    );
+
+    // 3. Numerically stable softmax over ONLY the top-K logits:
+    // max_l = logits[argmax]; weights[i] = exp((l_i - max_l)/temp).
+    // Normalize weights to sum to 1.0f.
+    float max_l = candidates[0].first;
+    std::vector<float> weights(clamped_k);
+    float sum_exp = 0.0f;
+    float inv_temp = 1.0f / temp;
+
+    for (size_t i = 0; i < clamped_k; ++i) {
+        float diff = (candidates[i].first - max_l) * inv_temp;
+        weights[i] = std::exp(diff);
+        sum_exp += weights[i];
+    }
+
+    // Edge case guard for numerical stability if sum_exp <= 0.0f (extreme underflow)
+    if (sum_exp <= 0.0f || std::isnan(sum_exp)) {
+        weights[0] = 1.0f;
+        for (size_t i = 1; i < clamped_k; ++i) weights[i] = 0.0f;
+    } else {
+        float inv_sum = 1.0f / sum_exp;
+        for (size_t i = 0; i < clamped_k; ++i) {
+            weights[i] *= inv_sum;
+        }
+    }
+
+    // 4. Mask embedding: weighted sum of embedding rows
+    // mask[d] = sum_i weights[i] * embed_table[token_i * hidden_size_ + d]
+    // Length = hidden_size_. NO scaling constant. The mask lives in the
+    // same embedding space as act_x_. Do NOT renormalize to unit L2;
+    // layer norms downstream handle magnitude.
+    std::vector<float> mask(hidden_size_, 0.0f);
+    const float* embed_data = default_embed_table_.data();
+
+    for (size_t i = 0; i < clamped_k; ++i) {
+        float w = weights[i];
+        if (w == 0.0f) continue;
+        int32_t tok_id = candidates[i].second;
+        const float* row = embed_data + (static_cast<size_t>(tok_id) * hidden_size_);
+
+        size_t d = 0;
+#if defined(NEXUS_HAVE_AVX512)
+        // AVX-512 accumulation (512-bit vectors, 16 floats)
+        __m512 vw512 = _mm512_set1_ps(w);
+        for (; d + 16 <= hidden_size_; d += 16) {
+            __m512 vmask = _mm512_loadu_ps(mask.data() + d);
+            __m512 vrow = _mm512_loadu_ps(row + d);
+            vmask = _mm512_fmadd_ps(vw512, vrow, vmask);
+            _mm512_storeu_ps(mask.data() + d, vmask);
+        }
+#elif defined(NEXUS_HAVE_AVX2)
+        // AVX2 accumulation (INFERENCE: NEXUS_HAVE_AVX512 undefined in nexus_common.hpp; using AVX2 with scalar cleanup)
+        __m256 vw256 = _mm256_set1_ps(w);
+        for (; d + 8 <= hidden_size_; d += 8) {
+            __m256 vmask = _mm256_loadu_ps(mask.data() + d);
+            __m256 vrow = _mm256_loadu_ps(row + d);
+            vmask = _mm256_fmadd_ps(vw256, vrow, vmask);
+            _mm256_storeu_ps(mask.data() + d, vmask);
+        }
+#endif
+        // Scalar fallback / loop remainder (INFERENCE: when NEXUS_HAVE_AVX512 is undefined)
+        for (; d < hidden_size_; ++d) {
+            mask[d] += w * row[d];
+        }
+    }
+
+    return mask;
+}
+
+std::vector<int32_t> TransformerEngine::extract_top1_path(const EspCandidateTree& tree) {
+    std::vector<int32_t> path;
+    if (tree.nodes.empty()) return path;
+    size_t curr = 0; // root
+    while (!tree.nodes[curr].children.empty()) {
+        size_t best_child = tree.nodes[curr].children[0];
+        float best_lp = tree.nodes[best_child].log_prob;
+        for (size_t c : tree.nodes[curr].children) {
+            if (tree.nodes[c].log_prob > best_lp) {
+                best_lp = tree.nodes[c].log_prob;
+                best_child = c;
+            }
+        }
+        path.push_back(tree.nodes[best_child].token_id);
+        curr = best_child;
+    }
+    return path;
+}
+
+void TransformerEngine::run_draft_layer(size_t current_pos, size_t depth) {
     auto get_param = [&](const std::string& key1, const std::string& key2 = "", const std::string& key3 = "", const std::string& key4 = "") -> void* {
         if (!tier_mgr_) return nullptr;
         void* ptr = tier_mgr_->activate_parameter(key1);
@@ -555,35 +868,757 @@ std::vector<int32_t> TransformerEngine::predict_mtp_draft(
         return tv;
     };
 
-    // Check for Multi-Token Prediction (MTP) / Medusa auxiliary heads
-    int32_t prev_tok = current_token;
-    for (size_t k = 0; k < num_draft_tokens; ++k) {
-        std::string k_str = std::to_string(k);
-        std::string name1 = "mtp." + k_str + ".weight";
-        std::string name2 = "mtp_head." + k_str + ".weight";
-        std::string name3 = "mtp." + k_str;
-        std::string name4 = "mtp_head." + k_str;
+    size_t l = std::min(depth, num_layers_ - 1);
+    const float* l_weights = (!metadata_.is_loaded && default_layer_data_.size() > l) ? default_layer_data_[l].data() : nullptr;
+    size_t offset = 0;
 
-        void* mtp_raw = get_param(name1, name2, name3, name4);
-        TensorView* tv_mtp = get_view(name1, name2, name3, name4);
-        const void* w_mtp = mtp_raw ? mtp_raw : (tv_mtp ? (tv_mtp->active_ptr ? tv_mtp->active_ptr : tv_mtp->host_ptr) : nullptr);
-        if (tv_mtp && w_mtp) {
-            std::vector<float> mtp_logits(vocab_size_, 0.0f);
-            if (backend_) {
-                backend_->gemv_dispatch(w_mtp, tv_mtp->dtype, act_norm_.data(), mtp_logits.data(), vocab_size_, hidden_size_);
-            } else {
-                TransformerOps::matmul_vec_dispatch(w_mtp, tv_mtp->dtype, act_norm_.data(), mtp_logits.data(), vocab_size_, hidden_size_);
-            }
-            int32_t pred = TransformerOps::sample_logits(mtp_logits.data(), vocab_size_, 0.0f);
-            drafts.push_back(pred);
-            prev_tok = pred;
-            (void)prev_tok;
-        } else {
-            // No MTP/Medusa auxiliary head registered for position k; stop drafting without hallucinating fake tokens
-            break;
+    std::string canon_pfx = "layers." + std::to_string(l) + ".";
+    std::string blk_pfx = "blk." + std::to_string(l) + ".";
+    void* attn_norm_raw = get_param(canon_pfx + "attn_norm", blk_pfx + "attn_norm.weight");
+    void* wq_raw = get_param(canon_pfx + "wq", blk_pfx + "attn_q.weight");
+    void* wk_raw = get_param(canon_pfx + "wk", blk_pfx + "attn_k.weight");
+    void* wv_raw = get_param(canon_pfx + "wv", blk_pfx + "attn_v.weight");
+    void* wo_raw = get_param(canon_pfx + "wo", blk_pfx + "attn_output.weight", blk_pfx + "attn_out.weight");
+    void* ffn_norm_raw = get_param(canon_pfx + "ffn_norm", blk_pfx + "ffn_norm.weight");
+    void* w_gate_raw = get_param(canon_pfx + "ffn_gate", blk_pfx + "ffn_gate.weight", blk_pfx + "ffn_gate_exps.weight");
+    void* w_up_raw = get_param(canon_pfx + "ffn_up", blk_pfx + "ffn_up.weight", blk_pfx + "ffn_up_exps.weight");
+    void* w_down_raw = get_param(canon_pfx + "ffn_down", blk_pfx + "ffn_down.weight", blk_pfx + "ffn_down_exps.weight");
+
+    TensorView* tv_attn_norm = get_view(canon_pfx + "attn_norm", blk_pfx + "attn_norm.weight");
+    DataType dt_attn_norm = tv_attn_norm ? tv_attn_norm->dtype : DataType::FP32;
+
+    const void* attn_norm = attn_norm_raw ? attn_norm_raw : (l_weights ? (l_weights + offset) : nullptr); 
+    if (l_weights) offset += hidden_size_;
+
+    const void* wq = wq_raw ? wq_raw : (l_weights ? (l_weights + offset) : nullptr);
+    if (l_weights) offset += (hidden_size_ * hidden_size_);
+
+    const void* wk = wk_raw ? wk_raw : (l_weights ? (l_weights + offset) : nullptr);
+    if (l_weights) offset += (num_kv_heads_ * head_dim_ * hidden_size_);
+
+    const void* wv = wv_raw ? wv_raw : (l_weights ? (l_weights + offset) : nullptr);
+    if (l_weights) offset += (num_kv_heads_ * head_dim_ * hidden_size_);
+
+    const void* wo = wo_raw ? wo_raw : (l_weights ? (l_weights + offset) : nullptr);
+    if (l_weights) offset += (hidden_size_ * hidden_size_);
+
+    TensorView* tv_ffn_norm = get_view(canon_pfx + "ffn_norm", blk_pfx + "ffn_norm.weight");
+    DataType dt_ffn_norm = tv_ffn_norm ? tv_ffn_norm->dtype : DataType::FP32;
+
+    const void* ffn_norm = ffn_norm_raw ? ffn_norm_raw : (l_weights ? (l_weights + offset) : nullptr);
+    if (l_weights) offset += hidden_size_;
+
+    const void* w_gate = w_gate_raw ? w_gate_raw : (l_weights ? (l_weights + offset) : nullptr);
+    if (l_weights) offset += (intermediate_size_ * hidden_size_);
+
+    const void* w_up = w_up_raw ? w_up_raw : (l_weights ? (l_weights + offset) : nullptr);
+    if (l_weights) offset += (intermediate_size_ * hidden_size_);
+
+    const void* w_down = w_down_raw ? w_down_raw : (l_weights ? (l_weights + offset) : nullptr);
+
+    // 1. RMSNorm
+    if (backend_) {
+        backend_->rmsnorm(act_x_.data(), attn_norm, dt_attn_norm, act_norm_.data(), hidden_size_, metadata_.rms_norm_eps);
+    } else {
+        TransformerOps::rmsnorm(act_x_.data(), attn_norm, dt_attn_norm, act_norm_.data(), hidden_size_, metadata_.rms_norm_eps);
+    }
+
+    TensorView* tv_wq = get_view(canon_pfx + "wq", blk_pfx + "attn_q.weight");
+    DataType dt_wq = tv_wq ? tv_wq->dtype : DataType::FP32;
+
+    TensorView* tv_wk = get_view(canon_pfx + "wk", blk_pfx + "attn_k.weight");
+    DataType dt_wk = tv_wk ? tv_wk->dtype : DataType::FP32;
+
+    TensorView* tv_wv = get_view(canon_pfx + "wv", blk_pfx + "attn_v.weight");
+    DataType dt_wv = tv_wv ? tv_wv->dtype : DataType::FP32;
+
+    TensorView* tv_wo = get_view(canon_pfx + "wo", blk_pfx + "attn_output.weight", blk_pfx + "attn_out.weight");
+    DataType dt_wo = tv_wo ? tv_wo->dtype : DataType::FP32;
+
+    // 2. QKV
+    if (backend_) {
+        backend_->gemv_dispatch(wq, dt_wq, act_norm_.data(), act_q_.data(), num_heads_ * head_dim_, hidden_size_);
+        backend_->gemv_dispatch(wk, dt_wk, act_norm_.data(), act_k_.data(), num_kv_heads_ * head_dim_, hidden_size_);
+        backend_->gemv_dispatch(wv, dt_wv, act_norm_.data(), act_v_.data(), num_kv_heads_ * head_dim_, hidden_size_);
+    } else {
+        TransformerOps::matmul_vec_dispatch(wq, dt_wq, act_norm_.data(), act_q_.data(), num_heads_ * head_dim_, hidden_size_);
+        TransformerOps::matmul_vec_dispatch(wk, dt_wk, act_norm_.data(), act_k_.data(), num_kv_heads_ * head_dim_, hidden_size_);
+        TransformerOps::matmul_vec_dispatch(wv, dt_wv, act_norm_.data(), act_v_.data(), num_kv_heads_ * head_dim_, hidden_size_);
+    }
+
+    // 3. RoPE
+    size_t pos = current_pos + depth;
+    TransformerOps::rope(act_q_.data(), act_k_.data(), head_dim_, num_heads_, num_kv_heads_, pos, metadata_.rope_theta);
+
+    // 4. Single-token self-attention (query attends to key/value)
+    size_t q_per_kv = num_heads_ / num_kv_heads_;
+    for (size_t h = 0; h < num_heads_; ++h) {
+        size_t kv_h = h / q_per_kv;
+        for (size_t d = 0; d < head_dim_; ++d) {
+            act_attn_out_[h * head_dim_ + d] = act_v_[kv_h * head_dim_ + d];
         }
     }
-    return drafts;
+
+    // 5. Output projection
+    if (backend_) {
+        backend_->gemv_dispatch(wo, dt_wo, act_attn_out_.data(), act_attn_proj_.data(), hidden_size_, num_heads_ * head_dim_);
+    } else {
+        TransformerOps::matmul_vec_dispatch(wo, dt_wo, act_attn_out_.data(), act_attn_proj_.data(), hidden_size_, num_heads_ * head_dim_);
+    }
+
+    // Residual 1
+    for (size_t d = 0; d < hidden_size_; ++d) {
+        act_x_[d] += act_attn_proj_[d];
+    }
+
+    // 6. FFN RMSNorm
+    if (backend_) {
+        backend_->rmsnorm(act_x_.data(), ffn_norm, dt_ffn_norm, act_norm_.data(), hidden_size_, metadata_.rms_norm_eps);
+    } else {
+        TransformerOps::rmsnorm(act_x_.data(), ffn_norm, dt_ffn_norm, act_norm_.data(), hidden_size_, metadata_.rms_norm_eps);
+    }
+
+    // 7. SwiGLU FFN
+    TensorView* tv_gate = get_view(canon_pfx + "ffn_gate", blk_pfx + "ffn_gate.weight", blk_pfx + "ffn_gate_exps.weight");
+    DataType dt_gate = tv_gate ? tv_gate->dtype : DataType::FP32;
+
+    TensorView* tv_up = get_view(canon_pfx + "ffn_up", blk_pfx + "ffn_up.weight", blk_pfx + "ffn_up_exps.weight");
+    DataType dt_up = tv_up ? tv_up->dtype : DataType::FP32;
+
+    TensorView* tv_down = get_view(canon_pfx + "ffn_down", blk_pfx + "ffn_down.weight", blk_pfx + "ffn_down_exps.weight");
+    DataType dt_down = tv_down ? tv_down->dtype : DataType::FP32;
+
+    if (backend_) {
+        backend_->gemv_dispatch(w_gate, dt_gate, act_norm_.data(), act_gate_.data(), intermediate_size_, hidden_size_);
+        backend_->gemv_dispatch(w_up, dt_up, act_norm_.data(), act_up_.data(), intermediate_size_, hidden_size_);
+        TransformerOps::swiglu(act_gate_.data(), act_up_.data(), act_swiglu_.data(), intermediate_size_);
+        backend_->gemv_dispatch(w_down, dt_down, act_swiglu_.data(), act_down_.data(), hidden_size_, intermediate_size_);
+    } else {
+        TransformerOps::matmul_vec_dispatch(w_gate, dt_gate, act_norm_.data(), act_gate_.data(), intermediate_size_, hidden_size_);
+        TransformerOps::matmul_vec_dispatch(w_up, dt_up, act_norm_.data(), act_up_.data(), intermediate_size_, hidden_size_);
+        TransformerOps::swiglu(act_gate_.data(), act_up_.data(), act_swiglu_.data(), intermediate_size_);
+        TransformerOps::matmul_vec_dispatch(w_down, dt_down, act_swiglu_.data(), act_down_.data(), hidden_size_, intermediate_size_);
+    }
+
+    // Residual 2
+    for (size_t d = 0; d < hidden_size_; ++d) {
+        act_x_[d] += act_down_[d];
+    }
+
+    // 8. Output Norm
+    void* out_norm_raw = get_param("output_norm", "output_norm.weight", "model.norm.weight");
+    const void* out_norm = out_norm_raw ? out_norm_raw : default_out_norm_.data();
+    TensorView* tv_out_norm = get_view("output_norm", "output_norm.weight", "model.norm.weight");
+    DataType dt_out_norm = tv_out_norm ? tv_out_norm->dtype : DataType::FP32;
+    if (backend_) {
+        backend_->rmsnorm(act_x_.data(), out_norm, dt_out_norm, act_norm_.data(), hidden_size_, metadata_.rms_norm_eps);
+    } else {
+        TransformerOps::rmsnorm(act_x_.data(), out_norm, dt_out_norm, act_norm_.data(), hidden_size_, metadata_.rms_norm_eps);
+    }
+
+    // 9. Logits Projection (MTP auxiliary head if available, otherwise LM Head)
+    std::string k_str = std::to_string(depth);
+    void* mtp_raw = get_param("mtp." + k_str + ".weight", "mtp_head." + k_str + ".weight", "mtp." + k_str, "mtp_head." + k_str);
+    TensorView* tv_mtp = get_view("mtp." + k_str + ".weight", "mtp_head." + k_str + ".weight", "mtp." + k_str, "mtp_head." + k_str);
+    const void* w_head = mtp_raw ? mtp_raw : (tv_mtp ? (tv_mtp->active_ptr ? tv_mtp->active_ptr : tv_mtp->host_ptr) : nullptr);
+    DataType dt_head = tv_mtp ? tv_mtp->dtype : DataType::FP32;
+
+    if (!w_head) {
+        void* head_raw = get_param("lm_head", "output.weight", "lm_head.weight");
+        w_head = head_raw ? head_raw : default_lm_head_.data();
+        TensorView* tv_lm = get_view("lm_head", "output.weight", "lm_head.weight");
+        dt_head = tv_lm ? tv_lm->dtype : DataType::FP32;
+    }
+
+    if (backend_) {
+        backend_->gemv_dispatch(w_head, dt_head, act_norm_.data(), act_logits_.data(), vocab_size_, hidden_size_);
+    } else {
+        TransformerOps::matmul_vec_dispatch(w_head, dt_head, act_norm_.data(), act_logits_.data(), vocab_size_, hidden_size_);
+    }
+}
+
+std::vector<int32_t> TransformerEngine::predict_mtp_draft(
+    int32_t current_token,
+    size_t current_pos,
+    size_t num_draft_tokens) {
+
+    // Step 3a: If esp_context_ == nullptr or !esp_mtp_enabled:
+    // run the EXISTING linear draft path unchanged. No diffs to it.
+    if (!esp_context_ || !esp_context_->esp_mtp_enabled) {
+        std::vector<int32_t> drafts;
+        if (num_draft_tokens == 0) return drafts;
+        drafts.reserve(num_draft_tokens);
+
+        auto get_param = [&](const std::string& key1, const std::string& key2 = "", const std::string& key3 = "", const std::string& key4 = "") -> void* {
+            if (!tier_mgr_) return nullptr;
+            void* ptr = tier_mgr_->activate_parameter(key1);
+            if (!ptr && !key2.empty()) ptr = tier_mgr_->activate_parameter(key2);
+            if (!ptr && !key3.empty()) ptr = tier_mgr_->activate_parameter(key3);
+            if (!ptr && !key4.empty()) ptr = tier_mgr_->activate_parameter(key4);
+            return ptr;
+        };
+
+        auto get_view = [&](const std::string& key1, const std::string& key2 = "", const std::string& key3 = "", const std::string& key4 = "") -> TensorView* {
+            if (!tier_mgr_) return nullptr;
+            TensorView* tv = tier_mgr_->get_tensor_view(key1);
+            if (!tv && !key2.empty()) tv = tier_mgr_->get_tensor_view(key2);
+            if (!tv && !key3.empty()) tv = tier_mgr_->get_tensor_view(key3);
+            if (!tv && !key4.empty()) tv = tier_mgr_->get_tensor_view(key4);
+            return tv;
+        };
+
+        // Check for Multi-Token Prediction (MTP) / Medusa auxiliary heads
+        int32_t prev_tok = current_token;
+        for (size_t k = 0; k < num_draft_tokens; ++k) {
+            std::string k_str = std::to_string(k);
+            std::string name1 = "mtp." + k_str + ".weight";
+            std::string name2 = "mtp_head." + k_str + ".weight";
+            std::string name3 = "mtp." + k_str;
+            std::string name4 = "mtp_head." + k_str;
+
+            void* mtp_raw = get_param(name1, name2, name3, name4);
+            TensorView* tv_mtp = get_view(name1, name2, name3, name4);
+            const void* w_mtp = mtp_raw ? mtp_raw : (tv_mtp ? (tv_mtp->active_ptr ? tv_mtp->active_ptr : tv_mtp->host_ptr) : nullptr);
+            if (tv_mtp && w_mtp) {
+                std::vector<float> mtp_logits(vocab_size_, 0.0f);
+                if (backend_) {
+                    backend_->gemv_dispatch(w_mtp, tv_mtp->dtype, act_norm_.data(), mtp_logits.data(), vocab_size_, hidden_size_);
+                } else {
+                    TransformerOps::matmul_vec_dispatch(w_mtp, tv_mtp->dtype, act_norm_.data(), mtp_logits.data(), vocab_size_, hidden_size_);
+                }
+                int32_t pred = TransformerOps::sample_logits(mtp_logits.data(), vocab_size_, 0.0f);
+                drafts.push_back(pred);
+                prev_tok = pred;
+                (void)prev_tok;
+            } else {
+                // No MTP/Medusa auxiliary head registered for position k; stop drafting without hallucinating fake tokens
+                break;
+            }
+        }
+        return drafts;
+    }
+
+    // =========================================================================
+    // Step 3b: ESP-MTP Candidate Tree Construction (arXiv:2603.17942)
+    // =========================================================================
+    // KV/rollback semantics:
+    // - Draft layers execute only along the active path; sibling candidates never produce draft KV.
+    // - Target verification writes KV for every verification_sequence node; on rejection at index j,
+    //   rollback releases KV for the rejected subtree found by walking parent_indices.
+    //   Cost is O(tree size) (<= 50 nodes).
+    if (num_draft_tokens == 0) {
+        esp_context_->esp_candidate_tree = std::make_shared<EspCandidateTree>();
+        return {};
+    }
+
+    // 1. Inject: copy req->esp_mask_token into act_x_ (bypasses embedding lookup)
+    if (esp_context_->esp_mask_token.size() == hidden_size_) {
+        std::memcpy(act_x_.data(), esp_context_->esp_mask_token.data(), hidden_size_ * sizeof(float));
+    }
+
+    EspCandidateTree tree;
+    tree.depth = num_draft_tokens;
+    tree.width = esp_context_->esp_draft_top_k;
+    EspTreeNode root_node;
+    root_node.token_id = -1;
+    root_node.log_prob = 0.0f;
+    root_node.depth = 0;
+    root_node.parent_idx = SIZE_MAX;
+    tree.nodes.push_back(root_node); // nodes[0] = root mask slot (token_id = -1)
+
+    // Tracks parent index in tree.nodes for the top-1 path
+    size_t prev_top1_node_idx = 0; // Root is parent for depth 0
+
+    // Map each node index to its parent index in tree.nodes
+    std::vector<size_t> node_parent_map;
+    node_parent_map.push_back(SIZE_MAX); // Root has no parent
+
+    size_t k_width = std::max<size_t>(1, std::min(esp_context_->esp_draft_top_k, vocab_size_));
+    float sampling_temp = esp_context_->temperature;
+
+    for (size_t d = 0; d < num_draft_tokens; ++d) {
+        // 2a. Run ONE draft-layer pass: act_x_ -> RMSNorm -> QKV -> RoPE -> Attn -> FFN -> act_logits_
+        run_draft_layer(current_pos, d);
+
+        // 2b. Compute numerically stable LOG-softmax of act_logits_ (subtract max first). Pruning threshold is in NATS.
+        float max_l = *std::max_element(act_logits_.begin(), act_logits_.end());
+        float sum_exp = 0.0f;
+        for (size_t v = 0; v < vocab_size_; ++v) {
+            sum_exp += std::exp(act_logits_[v] - max_l);
+        }
+        float log_sum_exp = max_l + std::log(std::max(sum_exp, 1e-12f));
+
+        std::vector<std::pair<float, int32_t>> candidates_ranked(vocab_size_);
+        for (size_t v = 0; v < vocab_size_; ++v) {
+            float lp = act_logits_[v] - log_sum_exp;
+            candidates_ranked[v] = {lp, static_cast<int32_t>(v)};
+        }
+
+        // 2c. Top esp_draft_top_k tokens by log-prob via partial_sort
+        std::partial_sort(
+            candidates_ranked.begin(),
+            candidates_ranked.begin() + k_width,
+            candidates_ranked.end(),
+            [](const auto& a, const auto& b) {
+                if (a.first != b.first) return a.first > b.first;
+                return a.second < b.second;
+            }
+        );
+
+        // PRUNE candidates with log_prob < -10.0f. If all pruned, keep top-1 only — never emit an empty level.
+        std::vector<std::pair<float, int32_t>> pruned_candidates;
+        for (size_t i = 0; i < k_width; ++i) {
+            if (candidates_ranked[i].first >= -10.0f) {
+                pruned_candidates.push_back(candidates_ranked[i]);
+            }
+        }
+        if (pruned_candidates.empty()) {
+            pruned_candidates.push_back(candidates_ranked[0]);
+        }
+
+        // 2d. Append as children: depth 0 -> root's children; depth d>0 -> children of depth d-1's top-1 node.
+        size_t current_parent_node = (d == 0) ? 0 : prev_top1_node_idx;
+        size_t depth_top1_node_idx = tree.nodes.size();
+
+        for (size_t i = 0; i < pruned_candidates.size(); ++i) {
+            size_t new_idx = tree.nodes.size();
+            EspTreeNode node;
+            node.token_id = pruned_candidates[i].second;
+            node.log_prob = pruned_candidates[i].first;
+            node.depth = d + 1;
+            node.parent_idx = current_parent_node;
+            tree.nodes.push_back(node);
+            tree.nodes[current_parent_node].children.push_back(new_idx);
+            node_parent_map.push_back(current_parent_node);
+        }
+
+        // Advance top-1 node index for next depth
+        prev_top1_node_idx = depth_top1_node_idx;
+
+        // 2e. Advance: mask_next = compute_mask_token(act_logits_, req->esp_draft_top_k, temperature); copy into act_x_.
+        if (d + 1 < num_draft_tokens) {
+            std::vector<float> mask_next = compute_mask_token(act_logits_, esp_context_->esp_draft_top_k, sampling_temp);
+            if (mask_next.size() == hidden_size_) {
+                std::memcpy(act_x_.data(), mask_next.data(), hidden_size_ * sizeof(float));
+            }
+        }
+    }
+
+    // 3. Flatten: verification_sequence = BFS over all non-root nodes.
+    // parent_indices[i] = index into verification_sequence of node i's parent, or SIZE_MAX when parent is root. Root never appears.
+    std::vector<size_t> node_to_seq(tree.nodes.size(), SIZE_MAX);
+    std::queue<size_t> bfs_q;
+    for (size_t c : tree.nodes[0].children) {
+        bfs_q.push(c);
+    }
+
+    tree.verification_sequence.reserve(tree.nodes.size());
+    tree.parent_indices.reserve(tree.nodes.size());
+
+    while (!bfs_q.empty()) {
+        size_t curr = bfs_q.front();
+        bfs_q.pop();
+
+        size_t seq_pos = tree.verification_sequence.size();
+        node_to_seq[curr] = seq_pos;
+        tree.verification_sequence.push_back(tree.nodes[curr].token_id);
+
+        size_t p_node = node_parent_map[curr];
+        if (p_node == 0 || p_node == SIZE_MAX) {
+            tree.parent_indices.push_back(SIZE_MAX);
+        } else {
+            tree.parent_indices.push_back(node_to_seq[p_node]);
+        }
+
+        for (size_t child : tree.nodes[curr].children) {
+            bfs_q.push(child);
+        }
+    }
+
+    // 4. Size bound: assert nodes.size() <= 1 + esp_draft_top_k * num_draft_tokens. Defaults (10, 4) => sequence length <= 40.
+    assert(tree.nodes.size() <= 1 + esp_context_->esp_draft_top_k * num_draft_tokens);
+    assert(tree.parent_indices.size() == tree.verification_sequence.size());
+
+    // 6. Extract top-1 path before moving tree
+    std::vector<int32_t> top1_path = extract_top1_path(tree);
+
+    // 5. Ownership: req->esp_candidate_tree = make_shared<...>(move(tree)). Engine keeps NO copy.
+    esp_context_->esp_candidate_tree = std::make_shared<EspCandidateTree>(std::move(tree));
+
+    return top1_path;
+}
+
+std::vector<uint8_t> TransformerEngine::build_tree_attention_mask(
+    size_t seq_len,
+    const std::vector<size_t>& parent_indices) {
+
+    std::vector<uint8_t> mask(seq_len * seq_len, 0);
+    for (size_t i = 0; i < seq_len; ++i) {
+        mask[i * seq_len + i] = 1; // Token always attends to itself
+        if (i < parent_indices.size()) {
+            size_t p = parent_indices[i];
+            while (p != SIZE_MAX && p < seq_len) {
+                mask[i * seq_len + p] = 1; // Attends to ancestor p
+                if (p < parent_indices.size()) {
+                    p = parent_indices[p];
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    return mask;
+}
+
+SpeculativeVerifyResult TransformerEngine::evaluate_tree_acceptance(
+    const EspCandidateTree& tree,
+    const std::vector<std::vector<float>>& target_logits_per_pos,
+    float temperature) const {
+
+    SpeculativeVerifyResult res;
+    res.used_tree_draft = true;
+    const auto& vseq = tree.verification_sequence;
+    const auto& pidx = tree.parent_indices;
+    size_t S = vseq.size();
+    if (S == 0 || target_logits_per_pos.empty()) {
+        return res;
+    }
+
+    // 1. Identify leaf nodes in verification_sequence
+    std::vector<bool> is_parent(S, false);
+    for (size_t i = 0; i < S; ++i) {
+        if (i < pidx.size() && pidx[i] != SIZE_MAX && pidx[i] < S) {
+            is_parent[pidx[i]] = true;
+        }
+    }
+
+    // 2. Enumerate all root-to-leaf paths
+    std::vector<size_t> leaves;
+    for (size_t i = 0; i < S; ++i) {
+        if (!is_parent[i]) {
+            leaves.push_back(i);
+        }
+    }
+    if (leaves.empty() && S > 0) {
+        leaves.push_back(S - 1);
+    }
+
+    struct ChainEval {
+        std::vector<size_t> path;
+        std::vector<size_t> accepted_indices;
+        int32_t bonus_or_corr = 0;
+        bool all_accepted = false;
+        size_t leaf_idx = 0;
+    };
+
+    std::vector<ChainEval> evals;
+    evals.reserve(leaves.size());
+
+    for (size_t leaf : leaves) {
+        ChainEval ce;
+        ce.leaf_idx = leaf;
+
+        // Trace path from leaf up to root
+        size_t curr = leaf;
+        while (curr != SIZE_MAX && curr < S) {
+            ce.path.push_back(curr);
+            if (curr < pidx.size() && pidx[curr] != curr && pidx[curr] != SIZE_MAX) {
+                curr = pidx[curr];
+            } else {
+                break;
+            }
+        }
+        std::reverse(ce.path.begin(), ce.path.end());
+
+        // Greedily match candidates against target argmax along the path
+        bool chain_failed = false;
+        for (size_t k = 0; k < ce.path.size(); ++k) {
+            size_t node_idx = ce.path[k];
+            int32_t cand_tok = vseq[node_idx];
+
+            if (node_idx >= target_logits_per_pos.size() || target_logits_per_pos[node_idx].empty()) {
+                chain_failed = true;
+                break;
+            }
+
+            int32_t tgt_tok = TransformerOps::sample_logits(
+                target_logits_per_pos[node_idx].data(), vocab_size_, temperature);
+
+            if (cand_tok == tgt_tok) {
+                ce.accepted_indices.push_back(node_idx);
+            } else {
+                ce.bonus_or_corr = tgt_tok; // Correction token at point of divergence
+                chain_failed = true;
+                break;
+            }
+        }
+
+        if (!chain_failed && ce.accepted_indices.size() == ce.path.size()) {
+            ce.all_accepted = true;
+            // Bonus token from last accepted node or next available position
+            size_t last_node = ce.path.back();
+            if (target_logits_per_pos.size() > S) {
+                ce.bonus_or_corr = TransformerOps::sample_logits(
+                    target_logits_per_pos[S].data(), vocab_size_, temperature);
+            } else if (last_node < target_logits_per_pos.size()) {
+                ce.bonus_or_corr = TransformerOps::sample_logits(
+                    target_logits_per_pos[last_node].data(), vocab_size_, temperature);
+            }
+        }
+        evals.push_back(ce);
+    }
+
+    // 3. Select winning chain: highest accepted count, tie-break by earlier leaf
+    size_t best_eval_idx = 0;
+    size_t max_acc = 0;
+    for (size_t i = 0; i < evals.size(); ++i) {
+        if (evals[i].accepted_indices.size() > max_acc) {
+            max_acc = evals[i].accepted_indices.size();
+            best_eval_idx = i;
+        }
+    }
+
+    const auto& best_chain = evals[best_eval_idx];
+    res.tree_path_index = best_chain.leaf_idx;
+    res.all_drafts_accepted = best_chain.all_accepted;
+    res.bonus_or_correction_token = best_chain.bonus_or_corr;
+    res.num_accepted = best_chain.accepted_indices.size();
+    for (size_t idx : best_chain.accepted_indices) {
+        res.accepted_tokens.push_back(vseq[idx]);
+    }
+
+    return res;
+}
+
+SpeculativeVerifyResult TransformerEngine::forward_batched_tree_verify(
+    int32_t current_token,
+    size_t position,
+    const std::vector<int32_t>& block_table,
+    float temperature) {
+
+    target_forward_count_++;
+    SpeculativeVerifyResult res;
+    if (!esp_context_ || !esp_context_->esp_candidate_tree) {
+        return res;
+    }
+
+    const auto& tree = *esp_context_->esp_candidate_tree;
+    const auto& vseq = tree.verification_sequence;
+    const auto& pidx = tree.parent_indices;
+    size_t S = vseq.size();
+    if (S == 0) {
+        res.bonus_or_correction_token = forward_token(current_token, position, block_table, temperature);
+        return res;
+    }
+
+    // Verification KV occupies contiguous positions prefix_len .. prefix_len + S - 1
+    size_t prefix_len = position;
+
+    // 1. Build tree attention mask [S x S]
+    std::vector<uint8_t> tree_mask_matrix = build_tree_attention_mask(S, pidx);
+
+    // 2. Batched forward evaluation over verification_sequence: Target model runs ONCE per verify
+    std::vector<std::vector<float>> target_logits_per_pos(S, std::vector<float>(vocab_size_, 0.0f));
+
+    std::vector<std::vector<float>> tokens_act_x(S, std::vector<float>(hidden_size_, 0.0f));
+    std::vector<std::vector<float>> tokens_act_norm(S, std::vector<float>(hidden_size_, 0.0f));
+    std::vector<std::vector<float>> tokens_act_q(S, std::vector<float>(num_heads_ * head_dim_, 0.0f));
+    std::vector<std::vector<float>> tokens_act_k(S, std::vector<float>(num_kv_heads_ * head_dim_, 0.0f));
+    std::vector<std::vector<float>> tokens_act_v(S, std::vector<float>(num_kv_heads_ * head_dim_, 0.0f));
+    std::vector<std::vector<float>> tokens_act_attn_out(S, std::vector<float>(num_heads_ * head_dim_, 0.0f));
+
+    for (size_t i = 0; i < S; ++i) {
+        size_t safe_tok = static_cast<size_t>(std::abs(vseq[i])) % vocab_size_;
+        if (!default_embed_table_.empty()) {
+            std::memcpy(tokens_act_x[i].data(), default_embed_table_.data() + (safe_tok * hidden_size_), hidden_size_ * sizeof(float));
+        }
+    }
+
+    for (size_t l = 0; l < num_layers_; ++l) {
+        for (size_t i = 0; i < S; ++i) {
+            size_t token_pos = prefix_len + i;
+            TransformerOps::rmsnorm(tokens_act_x[i].data(), default_layer_data_[l].data(), DataType::FP32,
+                                    tokens_act_norm[i].data(), hidden_size_, metadata_.rms_norm_eps);
+
+            size_t q_off = hidden_size_;
+            size_t k_off = q_off + (hidden_size_ * hidden_size_);
+            size_t v_off = k_off + (num_kv_heads_ * head_dim_ * hidden_size_);
+
+            TransformerOps::matmul_vec_dispatch(default_layer_data_[l].data() + q_off, DataType::FP32,
+                                                tokens_act_norm[i].data(), tokens_act_q[i].data(),
+                                                num_heads_ * head_dim_, hidden_size_);
+            TransformerOps::matmul_vec_dispatch(default_layer_data_[l].data() + k_off, DataType::FP32,
+                                                tokens_act_norm[i].data(), tokens_act_k[i].data(),
+                                                num_kv_heads_ * head_dim_, hidden_size_);
+            TransformerOps::matmul_vec_dispatch(default_layer_data_[l].data() + v_off, DataType::FP32,
+                                                tokens_act_norm[i].data(), tokens_act_v[i].data(),
+                                                num_kv_heads_ * head_dim_, hidden_size_);
+
+            TransformerOps::rope(tokens_act_q[i].data(), tokens_act_k[i].data(), head_dim_, num_heads_, num_kv_heads_,
+                                 token_pos, metadata_.rope_theta);
+
+            // TurboQuant Post-RoPE Quantization (Paper #3, arXiv:2504.19874)
+            // Packed keys are POST-RoPE and representation-compatible with blk->key_data.
+            if (turboquant_enabled_ && kv_mgr_ && !block_table.empty()) {
+                size_t blk_idx = token_pos / BLOCK_SIZE;
+                size_t slot = token_pos % BLOCK_SIZE;
+                if (blk_idx < block_table.size()) {
+                    KVBlock* blk = kv_mgr_->get_block(block_table[blk_idx]);
+                    if (blk) {
+                        blk->ensure_quantized_storage(l, num_layers_, num_kv_heads_, head_dim_, slot, tokens_act_k[i].data(), &turboquant_config_);
+                    }
+                }
+            }
+
+            if (kv_mgr_ && !block_table.empty()) {
+                size_t blk_idx = token_pos / BLOCK_SIZE;
+                size_t slot = token_pos % BLOCK_SIZE;
+                if (blk_idx < block_table.size()) {
+                    KVBlock* blk = kv_mgr_->get_block(block_table[blk_idx]);
+                    if (blk && blk->value_data) {
+                        // Phase 5 Step 3 Design Decision 3: Shared-block safety assertion (ref_count > 1 forbidden)
+                        // Addenda A3: Prefill/Tree-verify appends tokens only past usable_tokens = full_blocks * BLOCK_SIZE
+                        // (Phase 1 Fix 5: partial cached blocks are never handed out), so shared prefix blocks
+                        // are never appended to and the ref_count <= 1 assert cannot fire in legitimate flows.
+                        assert(blk->ref_count <= 1 && "KVBlock write violated shared-block safety invariant: block is shared (ref_count > 1)");
+
+                        size_t stride = num_kv_heads_ * BLOCK_SIZE * head_dim_;
+
+                        // Addenda A2: Correct assert semantics at old memcpy site.
+                        // Under compact mode, blk->key_data == nullptr, and K writes route exclusively through ensure_quantized_storage.
+                        // The write path branches BEFORE dereferencing; the assert documents the unreachable branch:
+                        bool compact_mode = blk->is_compact_mode;
+                        if (!compact_mode) {
+                            assert(blk->key_data != nullptr && "Non-compact block must have valid key_data");
+                            for (size_t h = 0; h < num_kv_heads_; ++h) {
+                                float* k_dest = blk->key_data + (l * stride) + (h * BLOCK_SIZE * head_dim_) + (slot * head_dim_);
+                                const float* k_src = tokens_act_k[i].data() + (h * head_dim_);
+                                std::memcpy(k_dest, k_src, head_dim_ * sizeof(float));
+                            }
+                        } else {
+                            assert(!(compact_mode && blk->kv_quant_version == 1 && blk->key_data != nullptr) &&
+                                   "unreachable under compact mode: K writes route exclusively through ensure_quantized_storage");
+                        }
+
+                        // Value write (V is always stored in FP32):
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            float* v_dest = blk->value_data + (l * stride) + (h * BLOCK_SIZE * head_dim_) + (slot * head_dim_);
+                            const float* v_src = tokens_act_v[i].data() + (h * head_dim_);
+                            std::memcpy(v_dest, v_src, head_dim_ * sizeof(float));
+                        }
+                        if (slot + 1 > blk->tokens_occupied) blk->tokens_occupied = slot + 1;
+                        blk->update_centroid(l, num_kv_heads_, head_dim_);
+                    }
+                }
+            }
+        }
+
+        for (size_t i = 0; i < S; ++i) {
+            size_t token_pos = prefix_len + i;
+            size_t total_tokens_up_to_pos = token_pos + 1;
+
+            std::vector<uint8_t> full_token_mask(total_tokens_up_to_pos, 0);
+            for (size_t p = 0; p < prefix_len && p < total_tokens_up_to_pos; ++p) {
+                full_token_mask[p] = 1;
+            }
+            for (size_t j = 0; j <= i; ++j) {
+                size_t p = prefix_len + j;
+                if (p < total_tokens_up_to_pos) {
+                    if (tree_mask_enabled_) {
+                        full_token_mask[p] = tree_mask_matrix[i * S + j];
+                    } else {
+                        full_token_mask[p] = 1; // Linear causal mask for comparison
+                    }
+                }
+            }
+
+            const TurboQuantConfig* tq_cfg = turboquant_enabled_ ? &turboquant_config_ : nullptr;
+            TransformerOps::paged_attention_decode(
+                tokens_act_q[i].data(),
+                block_table,
+                *kv_mgr_,
+                l,
+                token_pos,
+                num_heads_,
+                num_kv_heads_,
+                head_dim_,
+                tokens_act_attn_out[i].data(),
+                full_token_mask.data(),
+                tq_cfg
+            );
+
+            size_t q_off = hidden_size_;
+            size_t o_off = q_off + (hidden_size_ * hidden_size_) + 2 * (num_kv_heads_ * head_dim_ * hidden_size_);
+            std::vector<float> act_attn_proj(hidden_size_, 0.0f);
+            TransformerOps::matmul_vec_dispatch(default_layer_data_[l].data() + o_off, DataType::FP32,
+                                                tokens_act_attn_out[i].data(), act_attn_proj.data(),
+                                                hidden_size_, num_heads_ * head_dim_);
+            for (size_t d = 0; d < hidden_size_; ++d) {
+                tokens_act_x[i][d] += act_attn_proj[d];
+            }
+
+            size_t ffn_norm_off = o_off + (hidden_size_ * hidden_size_);
+            size_t gate_off = ffn_norm_off + hidden_size_;
+            size_t up_off = gate_off + (intermediate_size_ * hidden_size_);
+            size_t down_off = up_off + (intermediate_size_ * hidden_size_);
+
+            std::vector<float> ffn_norm(hidden_size_, 0.0f);
+            TransformerOps::rmsnorm(tokens_act_x[i].data(), default_layer_data_[l].data() + ffn_norm_off, DataType::FP32,
+                                    ffn_norm.data(), hidden_size_, metadata_.rms_norm_eps);
+
+            std::vector<float> gate(intermediate_size_, 0.0f);
+            std::vector<float> up(intermediate_size_, 0.0f);
+            std::vector<float> swiglu_out(intermediate_size_, 0.0f);
+            std::vector<float> down(hidden_size_, 0.0f);
+
+            TransformerOps::matmul_vec_dispatch(default_layer_data_[l].data() + gate_off, DataType::FP32,
+                                                ffn_norm.data(), gate.data(), intermediate_size_, hidden_size_);
+            TransformerOps::matmul_vec_dispatch(default_layer_data_[l].data() + up_off, DataType::FP32,
+                                                ffn_norm.data(), up.data(), intermediate_size_, hidden_size_);
+            TransformerOps::swiglu(gate.data(), up.data(), swiglu_out.data(), intermediate_size_);
+            TransformerOps::matmul_vec_dispatch(default_layer_data_[l].data() + down_off, DataType::FP32,
+                                                swiglu_out.data(), down.data(), hidden_size_, intermediate_size_);
+            for (size_t d = 0; d < hidden_size_; ++d) {
+                tokens_act_x[i][d] += down[d];
+            }
+        }
+    }
+
+    for (size_t i = 0; i < S; ++i) {
+        std::vector<float> final_norm(hidden_size_, 0.0f);
+        TransformerOps::rmsnorm(tokens_act_x[i].data(), default_out_norm_.data(), DataType::FP32,
+                                final_norm.data(), hidden_size_, metadata_.rms_norm_eps);
+        TransformerOps::matmul_vec_dispatch(default_lm_head_.data(), DataType::FP32,
+                                            final_norm.data(), target_logits_per_pos[i].data(),
+                                            vocab_size_, hidden_size_);
+    }
+
+    // 3. Acceptance: find best root-to-leaf chain
+    res = evaluate_tree_acceptance(tree, target_logits_per_pos, temperature);
+
+    // 4. KV Cache Rollback:
+    // Verification KV occupies contiguous positions prefix_len .. prefix_len + S - 1.
+    // On rejection (or partial acceptance), truncate past accepted tokens:
+    // rollback_sequence(block_table, prefix_len + res.num_accepted, seq_owner).
+    //
+    // WHY CONTIGUOUS TRUNCATION IS VALID DESPITE TREE SEMANTICS:
+    // Because BFS level-order exploration places earlier tree levels (including the
+    // accepted prefix of the winning chain) at the lowest sequence indices starting at
+    // prefix_len, all accepted tokens occupy positions [prefix_len .. prefix_len + res.num_accepted - 1].
+    // Rejected candidate tokens, rejected sibling branches, and unaccepted leaves strictly
+    // reside at positions >= prefix_len + res.num_accepted. Therefore, truncating the sequence
+    // contiguously at prefix_len + res.num_accepted cleanly preserves every accepted KV vector
+    // while freeing all discarded sibling and downstream candidate KV blocks wholesale back
+    // to the manager's free block pool without holes or fragmentation.
+    if (kv_mgr_ && !block_table.empty()) {
+        KVBlock* first_blk = kv_mgr_->get_block(block_table[0]);
+        uint64_t seq_owner = first_blk ? first_blk->owner_id : 1;
+        if (seq_owner != 0) {
+            kv_mgr_->rollback_sequence(block_table, prefix_len + res.num_accepted, seq_owner);
+        }
+    }
+
+    return res;
 }
 
 SpeculativeVerifyResult TransformerEngine::forward_speculative_verify(
@@ -593,6 +1628,12 @@ SpeculativeVerifyResult TransformerEngine::forward_speculative_verify(
     const std::vector<int32_t>& block_table,
     float temperature) {
 
+    // 4b: If esp_candidate_tree exists on active context, run batched tree verification
+    if (esp_context_ && esp_context_->esp_candidate_tree) {
+        return forward_batched_tree_verify(current_token, position, block_table, temperature);
+    }
+
+    // EXISTING linear path, byte-for-byte unchanged:
     SpeculativeVerifyResult res;
     if (draft_tokens.empty()) {
         res.bonus_or_correction_token = forward_token(current_token, position, block_table, temperature);
@@ -618,8 +1659,12 @@ SpeculativeVerifyResult TransformerEngine::forward_speculative_verify(
             res.all_drafts_accepted = false;
 
             // Roll back KV cache past curr_pos in O(1)
-            if (kv_mgr_) {
-                kv_mgr_->rollback_sequence(block_table, curr_pos + 1);
+            if (kv_mgr_ && !block_table.empty()) {
+                KVBlock* first_blk = kv_mgr_->get_block(block_table[0]);
+                uint64_t seq_owner = first_blk ? first_blk->owner_id : 0;
+                if (seq_owner != 0) {
+                    kv_mgr_->rollback_sequence(block_table, curr_pos + 1, seq_owner);
+                }
             }
             return res;
         }

@@ -70,7 +70,8 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* out
+        float* out,
+        const uint8_t* token_mask = nullptr
     ) = 0;
 
     virtual void rmsnorm(

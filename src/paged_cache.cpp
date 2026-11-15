@@ -1,11 +1,20 @@
+// LOCK ORDER: pool_mutex_ -> radix_mutex_. Never acquire in reverse.
 #include "paged_cache.hpp"
 #include <iostream>
 #include <chrono>
+#include <cassert>
 
 namespace nexus {
 
-PagedKVCacheManager::PagedKVCacheManager(size_t max_blocks, size_t num_layers, size_t num_heads, size_t head_dim)
-    : max_blocks_(max_blocks), num_layers_(num_layers), num_heads_(num_heads), head_dim_(head_dim) {
+PagedKVCacheManager::PagedKVCacheManager(
+    size_t max_blocks,
+    size_t num_layers,
+    size_t num_heads,
+    size_t head_dim,
+    bool enable_turboquant,
+    bool keep_fp32_k
+) : max_blocks_(max_blocks), num_layers_(num_layers), num_heads_(num_heads), head_dim_(head_dim),
+    turboquant_enabled_(enable_turboquant), turboquant_keep_fp32_k_(keep_fp32_k) {
 
     block_byte_size_ = num_layers_ * num_heads_ * BLOCK_SIZE * head_dim_ * sizeof(float);
     block_pool_.resize(max_blocks_);
@@ -23,17 +32,34 @@ PagedKVCacheManager::PagedKVCacheManager(size_t max_blocks, size_t num_layers, s
     radix_root_ = std::make_shared<RadixTreeNode>();
 }
 
-PagedKVCacheManager::~PagedKVCacheManager() {
-    std::lock_guard<std::mutex> lock(radix_mutex_);
-    for (auto& pair : radix_root_->children) {
-        if (pair.second) {
-            release_blocks(pair.second->allocated_block_ids);
-        }
+void PagedKVCacheManager::release_subtree(PagedKVCacheManager* mgr, std::shared_ptr<RadixTreeNode>& node) {
+    if (!mgr || !node) return;
+    for (auto& pair : node->children) {
+        release_subtree(mgr, pair.second);
     }
-    radix_root_->children.clear();
+    node->children.clear();
+    if (!node->allocated_block_ids.empty()) {
+        mgr->release_blocks_locked(node->allocated_block_ids);
+        node->allocated_block_ids.clear();
+    }
 }
 
-std::vector<int32_t> PagedKVCacheManager::allocate_blocks(size_t num_blocks_needed) {
+void PagedKVCacheManager::clear_prefix_cache() {
+    std::lock_guard<std::mutex> pool_lock(pool_mutex_);
+    std::lock_guard<std::mutex> radix_lock(radix_mutex_);
+    if (radix_root_) {
+        for (auto& pair : radix_root_->children) {
+            release_subtree(this, pair.second);
+        }
+        radix_root_->children.clear();
+    }
+}
+
+PagedKVCacheManager::~PagedKVCacheManager() {
+    clear_prefix_cache();
+}
+
+std::vector<int32_t> PagedKVCacheManager::allocate_blocks(size_t num_blocks_needed, uint64_t sequence_owner_id) {
     std::lock_guard<std::mutex> lock(pool_mutex_);
     if (free_block_indices_.size() < num_blocks_needed) {
         return {}; // Allocation failure - trigger eviction or wait
@@ -42,14 +68,17 @@ std::vector<int32_t> PagedKVCacheManager::allocate_blocks(size_t num_blocks_need
     std::vector<int32_t> allocated;
     allocated.reserve(num_blocks_needed);
 
+    uint64_t total_pool_bytes = static_cast<uint64_t>(max_blocks_) * block_byte_size_ * 2ULL;
     for (size_t i = 0; i < num_blocks_needed; ++i) {
         int32_t blk_id = free_block_indices_.back();
         free_block_indices_.pop_back();
 
         KVBlock& blk = block_pool_[blk_id];
         blk.ref_count = 1;
+        blk.owner_id = sequence_owner_id;
         blk.tokens_occupied = 0;
-        blk.ensure_allocated(num_layers_, num_heads_, head_dim_);
+        blk.keep_fp32_k = turboquant_keep_fp32_k_;
+        blk.ensure_allocated(num_layers_, num_heads_, head_dim_, total_pool_bytes, is_compact_mode());
         blk.last_accessed_timestamp = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 
@@ -59,57 +88,140 @@ std::vector<int32_t> PagedKVCacheManager::allocate_blocks(size_t num_blocks_need
     return allocated;
 }
 
-void PagedKVCacheManager::retain_block(int32_t block_id) {
+void PagedKVCacheManager::retain_block_locked(int32_t block_id) {
     if (block_id >= 0 && static_cast<size_t>(block_id) < max_blocks_) {
         block_pool_[block_id].ref_count++;
     }
 }
 
-void PagedKVCacheManager::release_blocks(const std::vector<int32_t>& block_ids) {
+void PagedKVCacheManager::retain_blocks_locked(const std::vector<int32_t>& block_ids) {
+    for (int32_t block_id : block_ids) {
+        retain_block_locked(block_id);
+    }
+}
+
+void PagedKVCacheManager::retain_block(int32_t block_id) {
     std::lock_guard<std::mutex> lock(pool_mutex_);
+    retain_block_locked(block_id);
+}
+
+void PagedKVCacheManager::release_blocks_locked(const std::vector<int32_t>& block_ids) {
     for (int32_t blk_id : block_ids) {
-        // Addressing arXiv:2506.09713 memory safety: strict boundary and double-free verification
         if (blk_id < 0 || static_cast<size_t>(blk_id) >= max_blocks_) {
             continue;
         }
 
         KVBlock& blk = block_pool_[blk_id];
         uint32_t current_rc = blk.ref_count;
-        if (current_rc > 0) {
-            uint32_t new_rc = --blk.ref_count;
-            if (new_rc == 0) {
-                blk.reset();
-                free_block_indices_.push_back(blk_id);
-            }
+        if (current_rc == 0) {
+            std::cerr << "[Nexus Engine Error] Double-free detected on block_id: " << blk_id << std::endl;
+            assert(false && "Double-free detected in PagedKVCacheManager::release_blocks: block has ref_count 0");
+            continue;
+        }
+
+        uint32_t new_rc = --blk.ref_count;
+        if (new_rc == 0) {
+            blk.reset();
+            free_block_indices_.push_back(blk_id);
         }
     }
 }
 
-void PagedKVCacheManager::rollback_sequence(const std::vector<int32_t>& block_table, size_t new_length) {
+void PagedKVCacheManager::release_blocks(const std::vector<int32_t>& block_ids) {
     std::lock_guard<std::mutex> lock(pool_mutex_);
+    release_blocks_locked(block_ids);
+}
+
+void PagedKVCacheManager::rollback_sequence(const std::vector<int32_t>& block_table, size_t new_length, uint64_t sequence_owner_id) {
+    if (sequence_owner_id == 0 || block_table.empty()) {
+        std::cerr << "[Nexus Engine Error] Rollback rejected: sequence_owner_id cannot be 0" << std::endl;
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(pool_mutex_);
+
+    // Validate sequence-owner id: reject if any block is unowned (owner_id == 0) or mismatched
+    for (int32_t blk_id : block_table) {
+        if (blk_id < 0 || static_cast<size_t>(blk_id) >= max_blocks_) continue;
+        KVBlock& blk = block_pool_[blk_id];
+        if (blk.owner_id == 0) {
+            std::cerr << "[Nexus Engine Error] Rollback rejected: block " << blk_id << " is unowned (owner_id==0)" << std::endl;
+            return;
+        }
+        if (blk.owner_id != sequence_owner_id) {
+            std::cerr << "[Nexus Engine Error] Rollback rejected: owner mismatch on block " << blk_id
+                      << " (expected " << sequence_owner_id << ", found " << blk.owner_id << ")" << std::endl;
+            return;
+        }
+    }
+
+    size_t needed_blocks = (new_length + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    std::vector<int32_t> to_release;
+
     size_t tokens_accounted = 0;
     for (size_t blk_idx = 0; blk_idx < block_table.size(); ++blk_idx) {
         int32_t blk_id = block_table[blk_idx];
         if (blk_id < 0 || static_cast<size_t>(blk_id) >= max_blocks_) continue;
         KVBlock& blk = block_pool_[blk_id];
 
-        if (tokens_accounted >= new_length) {
-            blk.tokens_occupied = 0;
-        } else if (tokens_accounted + BLOCK_SIZE <= new_length) {
-            blk.tokens_occupied = BLOCK_SIZE;
-            tokens_accounted += BLOCK_SIZE;
+        if (blk_idx >= needed_blocks) {
+            // Block is fully beyond new_length: collect for full release back to pool
+            to_release.push_back(blk_id);
         } else {
-            blk.tokens_occupied = new_length - tokens_accounted;
-            tokens_accounted = new_length;
+            // Block is retained: update tokens_occupied
+            if (tokens_accounted + BLOCK_SIZE <= new_length) {
+                blk.tokens_occupied = BLOCK_SIZE;
+                tokens_accounted += BLOCK_SIZE;
+            } else {
+                blk.tokens_occupied = new_length - tokens_accounted;
+                tokens_accounted = new_length;
+            }
         }
+    }
+
+    // Release blocks fully beyond new_length back to the pool
+    if (!to_release.empty()) {
+        release_blocks_locked(to_release);
     }
 }
 
-std::pair<size_t, std::vector<int32_t>> PagedKVCacheManager::match_prefix(const std::vector<int32_t>& prompt_tokens) {
-    std::lock_guard<std::mutex> lock(radix_mutex_);
-    total_requests_++;
+BlockLease::BlockLease(PagedKVCacheManager* kv_mgr, std::vector<int32_t> block_ids)
+    : kv_mgr_(kv_mgr), block_ids_(std::move(block_ids)) {}
 
-    if (prompt_tokens.empty()) return {0, {}};
+BlockLease::~BlockLease() {
+    if (kv_mgr_ && !block_ids_.empty()) {
+        kv_mgr_->release_blocks(block_ids_);
+        kv_mgr_ = nullptr;
+        block_ids_.clear();
+    }
+}
+
+BlockLease::BlockLease(BlockLease&& other) noexcept
+    : kv_mgr_(other.kv_mgr_), block_ids_(std::move(other.block_ids_)) {
+    other.kv_mgr_ = nullptr;
+    other.block_ids_.clear();
+}
+
+BlockLease& BlockLease::operator=(BlockLease&& other) noexcept {
+    if (this != &other) {
+        if (kv_mgr_ && !block_ids_.empty()) {
+            kv_mgr_->release_blocks(block_ids_);
+        }
+        kv_mgr_ = other.kv_mgr_;
+        block_ids_ = std::move(other.block_ids_);
+        other.kv_mgr_ = nullptr;
+        other.block_ids_.clear();
+    }
+    return *this;
+}
+
+PrefixMatchResult PagedKVCacheManager::match_prefix(const std::vector<int32_t>& prompt_tokens) {
+    total_requests_.fetch_add(1, std::memory_order_relaxed);
+
+    if (prompt_tokens.empty()) return {0, 0, BlockLease(this, {})};
+
+    std::lock_guard<std::mutex> pool_lock(pool_mutex_);
+    std::lock_guard<std::mutex> radix_lock(radix_mutex_);
 
     std::shared_ptr<RadixTreeNode> curr = radix_root_;
     size_t matched_tokens = 0;
@@ -123,57 +235,148 @@ std::pair<size_t, std::vector<int32_t>> PagedKVCacheManager::match_prefix(const 
 
         std::shared_ptr<RadixTreeNode> child = it->second;
         // Verify sequence match
-        bool mismatch = false;
-        for (size_t k = 0; k < child->token_subsequence.size(); ++k) {
-            if (token_idx + k >= prompt_tokens.size() || 
-                prompt_tokens[token_idx + k] != child->token_subsequence[k]) {
-                mismatch = true;
-                break;
-            }
+        size_t common_len = 0;
+        size_t max_match = std::min(child->token_subsequence.size(), prompt_tokens.size() - token_idx);
+        while (common_len < max_match && child->token_subsequence[common_len] == prompt_tokens[token_idx + common_len]) {
+            common_len++;
         }
 
-        if (mismatch) break;
+        if (common_len == 0) break;
 
-        // Match found! Retain blocks
-        token_idx += child->token_subsequence.size();
-        matched_tokens += child->token_subsequence.size();
-        for (int32_t b : child->allocated_block_ids) {
-            retain_block(b);
-            matched_blocks.push_back(b);
-        }
+        token_idx += common_len;
+        matched_tokens += common_len;
+        matched_blocks.insert(matched_blocks.end(),
+                              child->allocated_block_ids.begin(),
+                              child->allocated_block_ids.end());
         child->match_count++;
+
+        if (common_len < child->token_subsequence.size()) {
+            // Partial edge match ends traversal
+            break;
+        }
         curr = child;
     }
 
-    if (matched_tokens > 0) {
-        total_prefix_hits_++;
+    // Block-aligned matching (Fix 5):
+    // Usable token count is matched count rounded DOWN to a multiple of BLOCK_SIZE
+    size_t full_blocks = matched_tokens / BLOCK_SIZE;
+    size_t usable_token_count = full_blocks * BLOCK_SIZE;
+
+    // Partial-block matches must NOT be returned as reusable
+    std::vector<int32_t> usable_blocks;
+    if (full_blocks > 0) {
+        size_t blocks_to_take = std::min(full_blocks, matched_blocks.size());
+        usable_blocks.assign(matched_blocks.begin(), matched_blocks.begin() + blocks_to_take);
+        retain_blocks_locked(usable_blocks);
+        total_prefix_hits_.fetch_add(1, std::memory_order_relaxed);
     }
 
-    return {matched_tokens, matched_blocks};
+    return {matched_tokens, usable_token_count, BlockLease(this, std::move(usable_blocks))};
 }
 
 void PagedKVCacheManager::insert_prefix(const std::vector<int32_t>& tokens, const std::vector<int32_t>& block_ids) {
     if (tokens.empty() || block_ids.empty()) return;
 
-    std::lock_guard<std::mutex> lock(radix_mutex_);
-    auto node = std::make_shared<RadixTreeNode>();
-    node->token_subsequence = tokens;
-    node->allocated_block_ids = block_ids;
-    node->last_accessed_time = std::chrono::duration_cast<std::chrono::microseconds>(
+    std::lock_guard<std::mutex> pool_lock(pool_mutex_);
+    std::lock_guard<std::mutex> radix_lock(radix_mutex_);
+
+    uint64_t now_us = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::high_resolution_clock::now().time_since_epoch()).count();
 
-    // Retain cached blocks so request completion doesn't prematurely release them while held in the prefix tree
-    for (int32_t b : block_ids) {
-        retain_block(b);
-    }
+    std::shared_ptr<RadixTreeNode> curr = radix_root_;
+    size_t token_idx = 0;
+    size_t block_idx = 0;
 
-    auto it = radix_root_->children.find(tokens[0]);
-    if (it != radix_root_->children.end()) {
-        release_blocks(it->second->allocated_block_ids);
-    }
+    while (token_idx < tokens.size()) {
+        int32_t next_tok = tokens[token_idx];
+        auto it = curr->children.find(next_tok);
 
-    // Insert under root child indexed by first token
-    radix_root_->children[tokens[0]] = node;
+        // Case 1: No overlap (new leaf under current node)
+        if (it == curr->children.end()) {
+            auto new_leaf = std::make_shared<RadixTreeNode>();
+            new_leaf->token_subsequence.assign(tokens.begin() + token_idx, tokens.end());
+            if (block_idx < block_ids.size()) {
+                new_leaf->allocated_block_ids.assign(block_ids.begin() + block_idx, block_ids.end());
+            }
+            new_leaf->last_accessed_time = now_us;
+            new_leaf->parent = curr;
+            retain_blocks_locked(new_leaf->allocated_block_ids);
+            curr->children[next_tok] = new_leaf;
+            return;
+        }
+
+        std::shared_ptr<RadixTreeNode> child = it->second;
+        size_t common_len = 0;
+        size_t max_match = std::min(child->token_subsequence.size(), tokens.size() - token_idx);
+        while (common_len < max_match && child->token_subsequence[common_len] == tokens[token_idx + common_len]) {
+            common_len++;
+        }
+
+        // Case 2: Full match (descend down existing edge)
+        if (common_len == child->token_subsequence.size()) {
+            child->last_accessed_time = now_us;
+            retain_blocks_locked(child->allocated_block_ids);
+            token_idx += common_len;
+            block_idx += child->allocated_block_ids.size();
+            curr = child;
+            if (token_idx == tokens.size()) {
+                return;
+            }
+        } else {
+            // Case 3: Partial overlap (split + assign disjoint block ranges)
+            auto split_node = std::make_shared<RadixTreeNode>();
+            split_node->token_subsequence.assign(child->token_subsequence.begin(),
+                                                 child->token_subsequence.begin() + common_len);
+            split_node->last_accessed_time = now_us;
+            split_node->parent = curr;
+
+            size_t shared_blocks = common_len / BLOCK_SIZE;
+            if (shared_blocks > child->allocated_block_ids.size()) {
+                shared_blocks = child->allocated_block_ids.size();
+            }
+
+            // Shared-prefix blocks assigned ONLY to split_node
+            split_node->allocated_block_ids.assign(child->allocated_block_ids.begin(),
+                                                   child->allocated_block_ids.begin() + shared_blocks);
+
+            // Retained for the new path
+            retain_blocks_locked(split_node->allocated_block_ids);
+
+            // Trim child node to remainder after split
+            child->token_subsequence.erase(child->token_subsequence.begin(),
+                                          child->token_subsequence.begin() + common_len);
+            child->allocated_block_ids.erase(child->allocated_block_ids.begin(),
+                                             child->allocated_block_ids.begin() + shared_blocks);
+            child->parent = split_node;
+
+            // Re-index child under split_node by its new first token
+            split_node->children[child->token_subsequence[0]] = child;
+
+            // Replace child with split_node under curr
+            auto old_child_it = curr->children.find(next_tok);
+            if (old_child_it != curr->children.end() && old_child_it->second != child) {
+                release_subtree(this, old_child_it->second);
+            }
+            curr->children[next_tok] = split_node;
+
+            token_idx += common_len;
+            block_idx += shared_blocks;
+
+            // New leaf gets ONLY blocks[block_ids.begin() + shared_blocks .. end]
+            if (token_idx < tokens.size()) {
+                auto new_leaf = std::make_shared<RadixTreeNode>();
+                new_leaf->token_subsequence.assign(tokens.begin() + token_idx, tokens.end());
+                if (block_idx < block_ids.size()) {
+                    new_leaf->allocated_block_ids.assign(block_ids.begin() + block_idx, block_ids.end());
+                }
+                new_leaf->last_accessed_time = now_us;
+                new_leaf->parent = split_node;
+                retain_blocks_locked(new_leaf->allocated_block_ids);
+                split_node->children[tokens[token_idx]] = new_leaf;
+            }
+            return;
+        }
+    }
 }
 
 KVBlock* PagedKVCacheManager::get_block(int32_t block_id) {
@@ -188,7 +391,11 @@ KVBlock* PagedKVCacheManager::read_block(int32_t block_id) {
 }
 
 KVBlock* PagedKVCacheManager::write_block(int32_t block_id) {
-    return get_block(block_id);
+    KVBlock* blk = get_block(block_id);
+    if (blk && !blk->eager_block_storage_) {
+        blk->ensure_storage(num_layers_, num_heads_, head_dim_);
+    }
+    return blk;
 }
 
 size_t PagedKVCacheManager::get_free_blocks_count() const {
@@ -197,8 +404,9 @@ size_t PagedKVCacheManager::get_free_blocks_count() const {
 }
 
 double PagedKVCacheManager::get_prefix_hit_rate() const {
-    if (total_requests_ == 0) return 0.0;
-    return static_cast<double>(total_prefix_hits_) / static_cast<double>(total_requests_);
+    uint64_t reqs = total_requests_.load(std::memory_order_relaxed);
+    if (reqs == 0) return 0.0;
+    return static_cast<double>(total_prefix_hits_.load(std::memory_order_relaxed)) / static_cast<double>(reqs);
 }
 
 } // namespace nexus

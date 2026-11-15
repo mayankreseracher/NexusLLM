@@ -216,9 +216,10 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* out
+        float* out,
+        const uint8_t* token_mask = nullptr
     ) override {
-        TransformerOps::paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out);
+        TransformerOps::paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out, token_mask);
     }
 
     void rmsnorm(const float* x, const void* weight, DataType dt, float* out, size_t dim, float eps) override {
@@ -290,9 +291,10 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* out
+        float* out,
+        const uint8_t* token_mask = nullptr
     ) override {
-        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out);
+        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out, token_mask);
     }
 
     void rmsnorm(const float* x, const void* weight, DataType dt, float* out, size_t dim, float eps) override {
@@ -427,9 +429,10 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* out
+        float* out,
+        const uint8_t* token_mask = nullptr
     ) override {
-        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out);
+        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out, token_mask);
     }
 
     void rmsnorm(const float* x, const void* weight, DataType dt, float* out, size_t dim, float eps) override {
@@ -517,9 +520,10 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* out
+        float* out,
+        const uint8_t* token_mask = nullptr
     ) override {
-        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out);
+        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out, token_mask);
     }
 
     void rmsnorm(const float* x, const void* weight, DataType dt, float* out, size_t dim, float eps) override {
@@ -621,9 +625,10 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* out
+        float* out,
+        const uint8_t* token_mask = nullptr
     ) override {
-        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out);
+        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out, token_mask);
     }
 
     void rmsnorm(const float* x, const void* weight, DataType dt, float* out, size_t dim, float eps) override {
@@ -724,9 +729,10 @@ public:
         size_t num_heads,
         size_t num_kv_heads,
         size_t head_dim,
-        float* out
+        float* out,
+        const uint8_t* token_mask = nullptr
     ) override {
-        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out);
+        fallback_backend_.paged_attention_decode(q, block_table, kv_mgr, layer_idx, position, num_heads, num_kv_heads, head_dim, out, token_mask);
     }
 
     void rmsnorm(const float* x, const void* weight, DataType dt, float* out, size_t dim, float eps) override {

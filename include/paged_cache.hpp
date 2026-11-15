@@ -1,17 +1,32 @@
+// LOCK ORDER: pool_mutex_ -> radix_mutex_. Never acquire in reverse.
 #pragma once
 
 #include "nexus_common.hpp"
+#include "quantization.hpp"
 #include <unordered_map>
 #include <list>
+#include <atomic>
+#include <iostream>
+#include <cassert>
 
 namespace nexus {
 
 constexpr size_t BLOCK_SIZE = 16; // 16 tokens per PagedAttention block
 
+// TriAttention (Paper #7, arXiv:2604.04921) Pre-RoPE Metadata Capture
+// Total: 64B + 32B = 96B per (block, layer, head)
+// Memory cost note: per 128K-context pool (8192 blocks, 32 layers, 4 heads):
+// Total = 8,192 blocks * 32 layers * 4 heads * 96 bytes = 100,663,296 bytes (~96.0 MB)
+struct TriAttentionPageMetadata {
+    float    token_norms[BLOCK_SIZE] = {0.0f};       // 64B, fp32
+    uint16_t center_cosines[BLOCK_SIZE] = {0};       // 32B, fp16 storage
+};
+
 struct KVBlock {
     int32_t block_id = -1;
     uint32_t ref_count = 0;
     uint64_t last_accessed_timestamp = 0;
+    uint64_t owner_id = 0; // Sequence owner identifier
     
     // Pointers to key and value tensors
     float* key_data = nullptr;
@@ -19,11 +34,26 @@ struct KVBlock {
     size_t tokens_occupied = 0;
     std::vector<float> storage;
 
+    // TurboQuant Compact Storage (Phase 5 Step 4)
+    bool is_compact_mode = false;
+    bool keep_fp32_k = false;
+
     // Spin (arXiv:2604.26837) Page-level Key Centroid representation
     // Stored as [num_layers * num_heads * head_dim]
     float* k_centroid = nullptr;
     std::vector<float> centroid_storage;
     bool centroid_valid = false;
+    bool eager_block_storage_ = false;
+
+    // TriAttention (Paper #7, arXiv:2604.04921) Pre-RoPE Metadata:
+    // Stored per (layer, head), indexed as [layer * num_heads + head]
+    std::vector<TriAttentionPageMetadata> tri_meta_;
+
+    // TurboQuant (Paper #3, arXiv:2504.19874) Dual Packed Representation:
+    // 0 = FP16 only, 1 = TurboQuant (Step 1c with residual_norm)
+    uint8_t kv_quant_version = 0;
+    std::vector<uint8_t> turboquant_storage;
+    uint8_t* turboquant_data = nullptr;
 
     KVBlock() = default;
     KVBlock(const KVBlock&) = default;
@@ -31,26 +61,142 @@ struct KVBlock {
     KVBlock(KVBlock&&) noexcept = default;
     KVBlock& operator=(KVBlock&&) noexcept = default;
 
-    void ensure_allocated(size_t num_layers, size_t num_heads, size_t head_dim) {
+    void ensure_storage(size_t num_layers, size_t num_heads, size_t head_dim, bool compact_v_only = false) {
         size_t half_stride = num_layers * num_heads * BLOCK_SIZE * head_dim;
-        if (storage.size() < 2 * half_stride) {
-            storage.resize(2 * half_stride, 0.0f);
+        size_t target_size = compact_v_only ? half_stride : (2 * half_stride);
+        if (storage.size() != target_size) {
+            storage.resize(target_size, 0.0f);
         }
-        key_data = storage.data();
-        value_data = storage.data() + half_stride;
+        if (compact_v_only) {
+            key_data = nullptr; // Legal state under compact mode (Step 4)
+            value_data = storage.data();
+        } else {
+            key_data = storage.data();
+            value_data = storage.data() + half_stride;
+        }
+    }
 
+    void ensure_allocated(size_t num_layers, size_t num_heads, size_t head_dim, size_t total_bytes = 0, bool compact_v_only = false) {
+        is_compact_mode = compact_v_only;
         size_t c_size = num_layers * num_heads * head_dim;
         if (centroid_storage.size() < c_size) {
             centroid_storage.resize(c_size, 0.0f);
         }
         k_centroid = centroid_storage.data();
+
+        // Allocate TriAttention metadata alongside centroid storage
+        // (lazy token buffers must NOT gate metadata; metadata is tiny: 96B * layers * heads)
+        size_t meta_size = num_layers * num_heads;
+        if (tri_meta_.size() < meta_size) {
+            tri_meta_.resize(meta_size);
+        }
+
+        if (total_bytes <= 512ULL * 1024 * 1024) {
+            eager_block_storage_ = true;   // allocate eagerly
+            ensure_storage(num_layers, num_heads, head_dim, compact_v_only);
+        } else {
+            eager_block_storage_ = false;  // allocate lazily
+        }
+    }
+
+    size_t get_allocated_bytes() const {
+        size_t total = 0;
+        total += storage.size() * sizeof(float);
+        total += centroid_storage.size() * sizeof(float);
+        total += tri_meta_.size() * sizeof(TriAttentionPageMetadata);
+        total += turboquant_storage.size();
+        return total;
+    }
+
+    // Synchronous TurboQuant pre-RoPE key quantization and packed buffer allocation (Step 2)
+    bool ensure_quantized_storage(
+        size_t layer,
+        size_t num_layers,
+        size_t num_heads,
+        size_t head_dim,
+        size_t slot,
+        const float* pre_rope_key,
+        const TurboQuantConfig* tq_config)
+    {
+        if (!pre_rope_key || slot >= BLOCK_SIZE) return false;
+        if (head_dim != 128 && head_dim != 64) return false;
+
+        // Phase 5 Step 3 Design Decision 3: Shared-block safety assertion (ref_count > 1 forbidden)
+        assert(ref_count <= 1 && "TurboQuant write violated shared-block safety invariant: block is shared (ref_count > 1)");
+
+        size_t packed_stride = (head_dim == 128) ? sizeof(TurboQuantTokenVector128) : sizeof(TurboQuantTokenVector64);
+        size_t raw_bytes = num_layers * num_heads * BLOCK_SIZE * packed_stride;
+
+        // Issue 1: Pad the final block to 64B and leave the tail unused.
+        // If padding exceeds 2% of block size, refuse to pack and fall back to FP16.
+        size_t aligned_bytes = (raw_bytes + 63) & ~63ULL;
+        size_t padding = aligned_bytes - raw_bytes;
+        if (raw_bytes > 0 && (static_cast<double>(padding) / static_cast<double>(raw_bytes)) > 0.02) {
+            std::cerr << "[TurboQuant Error] Block padding " << padding << " exceeds 2% of raw size "
+                      << raw_bytes << ". Falling back to FP16.\n";
+            kv_quant_version = 0;
+            return false;
+        }
+
+        if (turboquant_storage.size() < aligned_bytes) {
+            turboquant_storage.resize(aligned_bytes, 0);
+        }
+        turboquant_data = turboquant_storage.data();
+
+        // Issue 2: Synchronous key quantization (post-RoPE)
+        for (size_t h = 0; h < num_heads; ++h) {
+            const float* k_src = pre_rope_key + (h * head_dim);
+            const int8_t* signs = (tq_config) ? tq_config->get_signs(layer, h) : nullptr;
+            const int8_t* proj_signs = (tq_config) ? tq_config->get_proj_signs(layer, h) : nullptr;
+
+            size_t vec_idx = (layer * num_heads * BLOCK_SIZE) + (h * BLOCK_SIZE) + slot;
+            uint8_t* dest_ptr = turboquant_data + (vec_idx * packed_stride);
+
+            if (head_dim == 128) {
+                TurboQuantTokenVector128 packed = turboquant_quantize_key_128(k_src, signs, proj_signs);
+                std::memcpy(dest_ptr, &packed, sizeof(TurboQuantTokenVector128));
+            } else if (head_dim == 64) {
+                TurboQuantTokenVector64 packed = turboquant_quantize_key_64(k_src, signs, proj_signs);
+                std::memcpy(dest_ptr, &packed, sizeof(TurboQuantTokenVector64));
+            }
+        }
+
+        // Issue 3: Mark version 1 (Step 1c with residual_norm)
+        kv_quant_version = 1;
+        return true;
+    }
+
+    const uint8_t* get_turboquant_key(size_t layer, size_t head, size_t slot, size_t num_heads, size_t head_dim) const {
+        if (kv_quant_version != 1 || turboquant_storage.empty() || !turboquant_data) return nullptr;
+        size_t packed_stride = (head_dim == 128) ? sizeof(TurboQuantTokenVector128) : sizeof(TurboQuantTokenVector64);
+        size_t vec_idx = (layer * num_heads * BLOCK_SIZE) + (head * BLOCK_SIZE) + slot;
+        size_t offset = vec_idx * packed_stride;
+        if (offset + packed_stride > turboquant_storage.size()) return nullptr;
+        return turboquant_data + offset;
+    }
+
+    const TurboQuantTokenVector128* get_turboquant_key_128(size_t layer, size_t head, size_t slot, size_t num_heads) const {
+        return reinterpret_cast<const TurboQuantTokenVector128*>(get_turboquant_key(layer, head, slot, num_heads, 128));
+    }
+
+    const TurboQuantTokenVector64* get_turboquant_key_64(size_t layer, size_t head, size_t slot, size_t num_heads) const {
+        return reinterpret_cast<const TurboQuantTokenVector64*>(get_turboquant_key(layer, head, slot, num_heads, 64));
     }
 
     void reset() {
         ref_count = 0;
         tokens_occupied = 0;
         last_accessed_timestamp = 0;
+        owner_id = 0;
         centroid_valid = false;
+        eager_block_storage_ = false;
+        kv_quant_version = 0;
+        turboquant_storage.clear();
+        turboquant_data = nullptr;
+        for (auto& m : tri_meta_) {
+            std::memset(m.token_norms, 0, sizeof(m.token_norms));
+            std::memset(m.center_cosines, 0, sizeof(m.center_cosines));
+        }
     }
 
     // Updates Key centroid for given layer across active tokens in this block
@@ -86,29 +232,102 @@ struct RadixTreeNode {
     uint32_t match_count = 0;
 };
 
+class PagedKVCacheManager;
+
+// RAII Move-only block lease (arXiv:2506.09713 memory safety)
+class BlockLease {
+public:
+    BlockLease() : kv_mgr_(nullptr) {}
+    BlockLease(PagedKVCacheManager* kv_mgr, std::vector<int32_t> block_ids);
+    ~BlockLease();
+
+    // Move-only semantics
+    BlockLease(const BlockLease&) = delete;
+    BlockLease& operator=(const BlockLease&) = delete;
+
+    BlockLease(BlockLease&& other) noexcept;
+    BlockLease& operator=(BlockLease&& other) noexcept;
+
+    // Releases ownership without freeing (for handing blocks to radix tree or request ownership)
+    void commit_to_tree() {
+        kv_mgr_ = nullptr;
+    }
+
+    const std::vector<int32_t>& ids() const {
+        return block_ids_;
+    }
+
+    bool empty() const {
+        return block_ids_.empty();
+    }
+
+    size_t size() const {
+        return block_ids_.size();
+    }
+
+private:
+    PagedKVCacheManager* kv_mgr_ = nullptr;
+    std::vector<int32_t> block_ids_;
+};
+
+// Block-aligned prefix match result carrying both raw and usable counts explicitly
+struct PrefixMatchResult {
+    size_t matched_tokens = 0;       // Total tokens matched in the radix tree
+    size_t usable_token_count = 0;   // Block-aligned usable token count (full_blocks * BLOCK_SIZE)
+    BlockLease lease;
+};
+
 class PagedKVCacheManager {
 public:
-    PagedKVCacheManager(size_t max_blocks, size_t num_layers, size_t num_heads, size_t head_dim);
+    PagedKVCacheManager(
+        size_t max_blocks,
+        size_t num_layers,
+        size_t num_heads,
+        size_t head_dim,
+        bool enable_turboquant = false,
+        bool keep_fp32_k = false
+    );
     ~PagedKVCacheManager();
 
+    // TurboQuant Compact Mode (Phase 5 Step 4)
+    void enable_turboquant(bool enable, bool keep_fp32_k = false) {
+        turboquant_enabled_ = enable;
+        turboquant_keep_fp32_k_ = keep_fp32_k;
+    }
+    bool is_turboquant_enabled() const { return turboquant_enabled_; }
+    bool is_turboquant_keep_fp32_k() const { return turboquant_keep_fp32_k_; }
+    bool is_compact_mode() const { return turboquant_enabled_ && !turboquant_keep_fp32_k_; }
+
     // Allocate physical blocks for a request sequence
-    std::vector<int32_t> allocate_blocks(size_t num_blocks_needed);
+    std::vector<int32_t> allocate_blocks(size_t num_blocks_needed, uint64_t sequence_owner_id = 0);
     
     // Increment reference count (shared prefix)
     void retain_block(int32_t block_id);
+
+    // Internal lock-held variants (caller must hold pool_mutex_)
+    void retain_block_locked(int32_t block_id);
+    void retain_blocks_locked(const std::vector<int32_t>& block_ids);
+    void release_blocks_locked(const std::vector<int32_t>& block_ids);
 
     // Release blocks safely (preventing memory leak bug root cause from arXiv:2506.09713)
     void release_blocks(const std::vector<int32_t>& block_ids);
 
     // Rollback sequence length in O(1) for speculative decoding rejection (Medusa/EAGLE-2)
-    void rollback_sequence(const std::vector<int32_t>& block_table, size_t new_length);
+    // Releases all blocks strictly beyond new_length back to free pool, validating sequence-owner id (rejects owner_id==0)
+    void rollback_sequence(const std::vector<int32_t>& block_table, size_t new_length, uint64_t sequence_owner_id);
 
     // Radix Tree Prefix Caching
-    // Returns matched token count and existing block IDs
-    std::pair<size_t, std::vector<int32_t>> match_prefix(const std::vector<int32_t>& prompt_tokens);
+    // Returns matched token count, block-aligned usable token count, and RAII BlockLease
+    PrefixMatchResult match_prefix(const std::vector<int32_t>& prompt_tokens);
 
     // Insert newly generated or computed sequence into Radix Tree
     void insert_prefix(const std::vector<int32_t>& tokens, const std::vector<int32_t>& block_ids);
+
+    // Clear and evict all nodes in the Radix prefix cache
+    void clear_prefix_cache();
+
+    // Post-order recursive release of an entire Radix tree subtree (arXiv:2506.09713 leak prevention)
+    static void release_subtree(PagedKVCacheManager* mgr, std::shared_ptr<RadixTreeNode>& node);
 
     // Get block pointer
     KVBlock* get_block(int32_t block_id);
@@ -141,8 +360,12 @@ private:
     std::shared_ptr<RadixTreeNode> radix_root_;
     mutable std::mutex radix_mutex_;
 
-    uint64_t total_requests_ = 0;
-    uint64_t total_prefix_hits_ = 0;
+    std::atomic<uint64_t> total_requests_{0};
+    std::atomic<uint64_t> total_prefix_hits_{0};
+
+    // TurboQuant pool-level configuration
+    bool turboquant_enabled_ = false;
+    bool turboquant_keep_fp32_k_ = false;
 };
 
 } // namespace nexus

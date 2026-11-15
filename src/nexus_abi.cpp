@@ -610,4 +610,27 @@ NEXUS_API int32_t nexus_verify_dak_tma_offload(void) {
     return 0; // Success
 }
 
+NEXUS_API int32_t nexus_test_double_free_detection(void) {
+    auto kv_mgr = std::make_shared<nexus::PagedKVCacheManager>(16, 1, 1, 64);
+    size_t initial_free = kv_mgr->get_free_blocks_count();
+    auto blocks = kv_mgr->allocate_blocks(1);
+    if (blocks.empty()) return -1;
+    int32_t bid = blocks[0];
+    if (kv_mgr->get_free_blocks_count() != initial_free - 1) return -2;
+
+    // First release: ref_count becomes 0, block returned to free pool
+    kv_mgr->release_blocks({bid});
+    if (kv_mgr->get_free_blocks_count() != initial_free) return -3;
+
+#ifdef NDEBUG
+    // In release builds, double release logs error, triggers guard without crashing, and does NOT double-free into pool
+    kv_mgr->release_blocks({bid});
+    if (kv_mgr->get_free_blocks_count() != initial_free) return -4; // Must not double-add to free pool!
+    return 0; // Guard fired successfully without corrupting pool
+#else
+    // In debug builds, assert fires
+    return 1;
+#endif
+}
+
 } // extern "C"

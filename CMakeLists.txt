@@ -83,13 +83,146 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(nexus_bench PRIVATE dl pthread)
 endif()
 
+# Correctness validation test
+add_executable(test_paged_cache_validation tests/test_paged_cache_validation.cpp)
+target_link_libraries(test_paged_cache_validation PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_paged_cache_validation PRIVATE pthread)
+endif()
+
+# Spin Indexer 128K Benchmark
+add_executable(test_spin_indexer_bench tests/test_spin_indexer_bench.cpp)
+target_link_libraries(test_spin_indexer_bench PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_spin_indexer_bench PRIVATE pthread)
+endif()
+
+# ESP-MTP Mask Token Validation
+add_executable(test_esp_mtp_mask tests/test_esp_mtp_mask.cpp)
+target_link_libraries(test_esp_mtp_mask PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_esp_mtp_mask PRIVATE pthread)
+endif()
+
+# ESP-MTP Tree Draft Validation
+add_executable(test_esp_mtp_tree tests/test_esp_mtp_tree.cpp)
+target_link_libraries(test_esp_mtp_tree PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_esp_mtp_tree PRIVATE pthread)
+endif()
+
+# ESP-MTP Tree Verification Validation
+add_executable(test_esp_mtp_verify tests/test_esp_mtp_verify.cpp)
+target_link_libraries(test_esp_mtp_verify PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_esp_mtp_verify PRIVATE pthread)
+endif()
+
+# TriAttention Pre-RoPE Variance Measurement & Eviction Validation
+add_executable(test_triattention_variance tests/test_triattention_variance.cpp)
+target_link_libraries(test_triattention_variance PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_triattention_variance PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_triattention_variance PRIVATE pthread)
+endif()
+
+# TurboQuant Step 1: Pure Kernels & Numerics Validation
+add_executable(test_turboquant_step1 tests/test_turboquant_step1.cpp)
+target_link_libraries(test_turboquant_step1 PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_turboquant_step1 PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_turboquant_step1 PRIVATE pthread)
+endif()
+
+# TurboQuant Step 2: KVBlock Packed Storage & Dual Representation
+add_executable(test_turboquant_step2 tests/test_turboquant_step2.cpp)
+target_link_libraries(test_turboquant_step2 PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_turboquant_step2 PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_turboquant_step2 PRIVATE pthread)
+endif()
+
+# TurboQuant Step 3: Consume Packed K in Decode Attention
+add_executable(test_turboquant_step3 tests/test_turboquant_step3.cpp)
+target_link_libraries(test_turboquant_step3 PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_turboquant_step3 PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_turboquant_step3 PRIVATE pthread)
+endif()
+
+# TurboQuant Step 4: Compact KV Allocation (Drop Legacy K)
+add_executable(test_turboquant_step4 tests/test_turboquant_step4.cpp)
+target_link_libraries(test_turboquant_step4 PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_turboquant_step4 PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_turboquant_step4 PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
         INSTALL_RPATH "@loader_path"
     )
+    set_target_properties(test_paged_cache_validation PROPERTIES
+        BUILD_RPATH "@loader_path"
+        INSTALL_RPATH "@loader_path"
+    )
+    set_target_properties(test_spin_indexer_bench PROPERTIES
+        BUILD_RPATH "@loader_path"
+        INSTALL_RPATH "@loader_path"
+    )
 elseif(UNIX)
     set_target_properties(nexus_bench PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_paged_cache_validation PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_spin_indexer_bench PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_esp_mtp_mask PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_esp_mtp_tree PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_esp_mtp_verify PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_triattention_variance PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_turboquant_step1 PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_turboquant_step2 PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_turboquant_step3 PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_turboquant_step4 PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
