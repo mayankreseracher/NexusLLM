@@ -732,7 +732,7 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
         }
         const void* mapped_tensor_ptr = static_cast<const char*>(mmap_base_) + full_tensor_offset;
 
-        DataType dt = DataType::FP32;
+        DataType dt = DataType::UNKNOWN;
         if (info.ggml_type == 0) dt = DataType::FP32;
         else if (info.ggml_type == 1) dt = DataType::FP16;
         else if (info.ggml_type == 2 || info.ggml_type == 3) dt = DataType::GGUF_Q4_0;
@@ -743,10 +743,25 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
         else if (info.ggml_type == 12) dt = DataType::GGUF_Q4_K;
         else if (info.ggml_type == 13) dt = DataType::GGUF_Q5_K;
         else if (info.ggml_type == 14) dt = DataType::GGUF_Q6_K;
-        else if (info.ggml_type >= 24) dt = DataType::BF16;
+        else if (info.ggml_type == 24 || info.ggml_type == 25) dt = DataType::BF16;
+        else if (info.ggml_type == 39) dt = DataType::MXFP4;
+        else {
+            std::cerr << "[UniversalModelLoader] FATAL: Unsupported GGML type "
+                      << info.ggml_type << " for tensor '" << info.name << "'" << std::endl;
+            return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
+        }
 
         TensorShape shape;
         shape.dims = info.dims;
+
+        if (dt == DataType::MXFP4) {
+            size_t elements = shape.num_elements();
+            if (elements % 32 != 0) {
+                std::cerr << "[UniversalModelLoader] FATAL: MXFP4 tensor '" << info.name
+                          << "' element count (" << elements << ") is not divisible by block size 32" << std::endl;
+                return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
+            }
+        }
 
         tier_mgr_->register_parameter_mapped(info.name, dt, shape, mapped_tensor_ptr);
         loaded_tensors_.push_back(info.name);

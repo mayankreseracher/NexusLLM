@@ -54,6 +54,17 @@ struct BlockAWQ_G128 {
     uint32_t packed_weights[16]; // 128 4-bit weights
 };
 
+// 32 values per block for MXFP4 (OCP Microscaling Formats FP4, GGML Type 39)
+constexpr size_t QK_MXFP4 = 32;
+
+#pragma pack(push, 1)
+struct BlockMXFP4 {
+    uint8_t e;                // 8-bit shared scale (E8M0 format)
+    uint8_t qs[QK_MXFP4 / 2]; // 16 bytes of packed 4-bit E2M1 values (32 elements)
+};
+#pragma pack(pop)
+static_assert(sizeof(BlockMXFP4) == 17, "BlockMXFP4 must be exactly 17 bytes");
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -171,6 +182,23 @@ public:
                                 float* y,
                                 size_t rows,
                                 size_t cols);
+
+    // Helper: Convert E8M0 scale byte to FP32 multiplier (half-scaled representation)
+    static inline float e8m0_to_fp32_half(uint8_t x) {
+        uint32_t bits;
+        if (x < 2) {
+            bits = static_cast<uint32_t>(0x00200000) << x; // 0x00200000 = 2^(-128)
+        } else {
+            bits = static_cast<uint32_t>(x - 1) << 23;
+        }
+        float res;
+        std::memcpy(&res, &bits, sizeof(res));
+        return res;
+    }
+
+    // Scalar reference dequantizer for MXFP4 (GGML Type 39)
+    // k must be a multiple of QK_MXFP4 (32)
+    static void dequantize_row_mxfp4(const BlockMXFP4* x, float* y, size_t k);
 };
 
 // ============================================================================

@@ -17,6 +17,7 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <limits>
 
 // ============================================================================
 // OS & Platform Identification
@@ -256,7 +257,9 @@ enum class DataType : uint32_t {
     GGUF_Q5_K = 11,
     GGUF_Q6_K = 12,
     GGUF_Q2_K = 13,
-    GGUF_Q3_K = 14
+    GGUF_Q3_K = 14,
+    MXFP4 = 15,
+    UNKNOWN = 16
 };
 
 inline size_t get_element_size_bits(DataType dt) {
@@ -276,6 +279,12 @@ inline size_t get_element_size_bits(DataType dt) {
         case DataType::GGUF_Q5_K: return 6;
         case DataType::GGUF_Q6_K: return 7;
         case DataType::GGUF_Q8_0: return 9;
+        case DataType::MXFP4:
+            // LIMITATION: MXFP4 has a fractional bit width of 4.25 bits/element (17 bytes per 32 elements).
+            // This integer-returning API cannot represent fractional bit widths without silent truncation/rounding error.
+            // Sizing MUST use TensorShape::total_bytes() with block-based arithmetic: (num_elements / 32) * 17.
+            // Return 0 to prevent callers from silently calculating incorrect sizes (e.g. using 4 or 5 bits).
+            return 0;
         default: return 32;
     }
 }
@@ -305,6 +314,19 @@ struct TensorShape {
     }
 
     size_t total_bytes(DataType dt) const {
+        if (dt == DataType::MXFP4) {
+            // Block-based arithmetic: 32 elements pack into 17 bytes (1B E8M0 scale + 16B E2M1 payload)
+            // Includes divisibility and overflow checks per Stage A acceptance requirements.
+            size_t elements = num_elements();
+            if (elements == 0 || elements % 32 != 0) {
+                return 0; // Invalid for block-quantized MXFP4 (must be positive multiple of 32)
+            }
+            size_t blocks = elements / 32;
+            if (blocks > (std::numeric_limits<size_t>::max() / 17)) {
+                return 0; // Overflow guard
+            }
+            return blocks * 17;
+        }
         size_t bits = num_elements() * get_element_size_bits(dt);
         return (bits + 7) / 8;
     }

@@ -1,6 +1,7 @@
 #include "quantization.hpp"
 #include <cmath>
 #include <cstring>
+#include <cassert>
 
 namespace nexus {
 
@@ -504,6 +505,33 @@ void QuantizationKernel::dequantize_gguf_q6_k(const BlockQ6_K* blocks,
                 sb_out[i]     = static_cast<float>(v0) * scale;
                 sb_out[i + 8] = static_cast<float>(v1) * scale;
             }
+        }
+    }
+}
+
+void QuantizationKernel::dequantize_row_mxfp4(const BlockMXFP4* x, float* y, size_t k) {
+    assert(k % QK_MXFP4 == 0);
+    const size_t nb = k / QK_MXFP4;
+
+    // E2M1 lookup table (doubled integers for exact scaling)
+    // Ref: OCP Microscaling Formats (MX) Specification v1.0 & GGML kvalues_mxfp4
+    static const int8_t kvalues_mxfp4[16] = {
+        0,  1,  2,  3,  4,  6,  8,  12,   // Positive (0-7)
+        0, -1, -2, -3, -4, -6, -8, -12    // Negative (8-15)
+    };
+
+    for (size_t i = 0; i < nb; ++i) {
+        const float d = e8m0_to_fp32_half(x[i].e);
+        float* out = y + i * QK_MXFP4;
+        const uint8_t* qs = x[i].qs;
+
+        for (size_t j = 0; j < QK_MXFP4 / 2; ++j) {
+            const uint8_t byte_val = qs[j];
+            const uint8_t v0 = byte_val & 0x0F;
+            const uint8_t v1 = (byte_val >> 4) & 0x0F;
+
+            out[j]                  = d * static_cast<float>(kvalues_mxfp4[v0]);
+            out[j + QK_MXFP4 / 2]   = d * static_cast<float>(kvalues_mxfp4[v1]);
         }
     }
 }
