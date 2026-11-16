@@ -1,0 +1,63 @@
+#pragma once
+
+#include "nexus_common.hpp"
+#include "quantization.hpp"
+#include <vector>
+#include <cstring>
+#include <cstdint>
+
+namespace nexus {
+
+struct SsmLayerState {
+    // Conv1D state ring/shift buffer: [8192 x 3] float32 history buffer (96.0 KiB)
+    // Channel c maintains past 3 inputs: conv_hist[c * 3 + 0] = x[t-3], [c * 3 + 1] = x[t-2], [c * 3 + 2] = x[t-1]
+    std::vector<float> conv_hist;
+
+    // Recurrent state matrices: [32 heads x 128 x 128] float32 (2,048.0 KiB)
+    // S[h * 16384 + r * 128 + c] maintains the associative state for head h
+    std::vector<float> S;
+
+    SsmLayerState();
+    void reset();
+};
+
+struct SsmLayerWeights {
+    const void* attn_norm_weight = nullptr;       // [2048] F32
+    const void* attn_qkv_weight = nullptr;        // [2048, 8192] Q8_0
+    const void* attn_gate_weight = nullptr;       // [2048, 4096] Q8_0
+    const void* ssm_alpha_weight = nullptr;       // [2048, 32] Q8_0
+    const void* ssm_beta_weight = nullptr;        // [2048, 32] Q8_0
+    const void* ssm_conv1d_weight = nullptr;      // [4, 8192] F32
+    const void* ssm_a = nullptr;                  // [32] F32
+    const void* ssm_dt_bias = nullptr;            // [32] F32
+    const void* ssm_norm_weight = nullptr;        // [128] F32
+    const void* ssm_out_weight = nullptr;         // [4096, 2048] Q8_0
+};
+
+class SsmLayer {
+public:
+    explicit SsmLayer(const SsmLayerWeights& weights);
+
+    // Caller-owned state lifecycle
+    void init_state(SsmLayerState& st) const;
+    void reset_state(SsmLayerState& st) const;
+
+    // Snapshot and restore (memcpy-based, O(1) in sequence length, ESP-MTP ready)
+    void snapshot_state(const SsmLayerState& src, SsmLayerState& dst) const;
+    void restore_state(const SsmLayerState& src, SsmLayerState& dst) const;
+
+    // Forward single token: x_post_norm (2048) -> y_out (2048)
+    void forward_token(const float* x_post_norm, SsmLayerState& st, float* y_out);
+
+    // Component-level routines for validation and gates
+    void conv_and_silu_step(const float* mixed_qkv_in, SsmLayerState& st, float* mixed_qkv_out) const;
+    void compute_gates(const float* x_post_norm, float* lambda_out, float* beta_out) const;
+    void recurrence_step(const float* q_slice, const float* k_slice, const float* v_slice,
+                         const float* lambda_h, const float* beta_h, SsmLayerState& st,
+                         float* y_heads_out) const;
+
+private:
+    SsmLayerWeights weights_;
+};
+
+} // namespace nexus

@@ -1,0 +1,214 @@
+#include "ssm_gdn.hpp"
+#include <cmath>
+#include <cassert>
+#include <algorithm>
+
+namespace nexus {
+
+static inline float softplus_f(float x) {
+    if (x > 20.0f) return x;
+    if (x < -20.0f) return std::exp(x);
+    return std::log1p(std::exp(x));
+}
+
+static inline float silu_f(float x) {
+    return x / (1.0f + std::exp(-x));
+}
+
+SsmLayerState::SsmLayerState() {
+    conv_hist.resize(8192 * 3, 0.0f);
+    S.resize(32 * 128 * 128, 0.0f);
+}
+
+void SsmLayerState::reset() {
+    std::fill(conv_hist.begin(), conv_hist.end(), 0.0f);
+    std::fill(S.begin(), S.end(), 0.0f);
+}
+
+SsmLayer::SsmLayer(const SsmLayerWeights& weights)
+    : weights_(weights) {
+}
+
+void SsmLayer::init_state(SsmLayerState& st) const {
+    st.reset();
+}
+
+void SsmLayer::reset_state(SsmLayerState& st) const {
+    st.reset();
+}
+
+void SsmLayer::snapshot_state(const SsmLayerState& src, SsmLayerState& dst) const {
+    dst.conv_hist = src.conv_hist;
+    dst.S = src.S;
+}
+
+void SsmLayer::restore_state(const SsmLayerState& src, SsmLayerState& dst) const {
+    dst.conv_hist = src.conv_hist;
+    dst.S = src.S;
+}
+
+void SsmLayer::compute_gates(const float* x_post_norm, float* lambda_out, float* beta_out) const {
+    float a_logits[32];
+    float b_logits[32];
+
+    QuantizationKernel::fused_gemv_q8_0(
+        reinterpret_cast<const BlockQ8_0*>(weights_.ssm_alpha_weight),
+        x_post_norm, a_logits, 32, 2048);
+
+    QuantizationKernel::fused_gemv_q8_0(
+        reinterpret_cast<const BlockQ8_0*>(weights_.ssm_beta_weight),
+        x_post_norm, b_logits, 32, 2048);
+
+    const float* ssm_a_ptr = static_cast<const float*>(weights_.ssm_a);
+    const float* ssm_dt_bias_ptr = static_cast<const float*>(weights_.ssm_dt_bias);
+
+    for (size_t h = 0; h < 32; ++h) {
+        float dt_val = a_logits[h] + ssm_dt_bias_ptr[h];
+        float sp = softplus_f(dt_val);
+        float g = -std::exp(ssm_a_ptr[h]) * sp;
+        lambda_out[h] = std::exp(g);
+        beta_out[h] = 1.0f / (1.0f + std::exp(-b_logits[h]));
+    }
+}
+
+void SsmLayer::conv_and_silu_step(const float* mixed_qkv_in, SsmLayerState& st, float* mixed_qkv_out) const {
+    const float* conv_w = static_cast<const float*>(weights_.ssm_conv1d_weight);
+
+    for (size_t c = 0; c < 8192; ++c) {
+        float w0 = conv_w[c * 4 + 0];
+        float w1 = conv_w[c * 4 + 1];
+        float w2 = conv_w[c * 4 + 2];
+        float w3 = conv_w[c * 4 + 3];
+
+        float h0 = st.conv_hist[c * 3 + 0];
+        float h1 = st.conv_hist[c * 3 + 1];
+        float h2 = st.conv_hist[c * 3 + 2];
+        float in_val = mixed_qkv_in[c];
+
+        float conv_val = w0 * h0 + w1 * h1 + w2 * h2 + w3 * in_val;
+        mixed_qkv_out[c] = silu_f(conv_val);
+
+        // Update history: shift left and append current input
+        st.conv_hist[c * 3 + 0] = h1;
+        st.conv_hist[c * 3 + 1] = h2;
+        st.conv_hist[c * 3 + 2] = in_val;
+    }
+}
+
+void SsmLayer::recurrence_step(const float* q_slice, const float* k_slice, const float* v_slice,
+                               const float* lambda_h, const float* beta_h, SsmLayerState& st,
+                               float* y_heads_out) const {
+    // 1. Per-head L2-normalization on Query (16 heads) and Key (16 heads)
+    float q_norm[16 * 128];
+    float k_norm[16 * 128];
+
+    for (size_t j = 0; j < 16; ++j) {
+        const float* q_j = q_slice + j * 128;
+        float sum_sq_q = 0.0f;
+        for (size_t i = 0; i < 128; ++i) sum_sq_q += q_j[i] * q_j[i];
+        float inv_norm_q = 1.0f / std::sqrt(sum_sq_q + 1e-6f);
+        for (size_t i = 0; i < 128; ++i) q_norm[j * 128 + i] = q_j[i] * inv_norm_q;
+
+        const float* k_j = k_slice + j * 128;
+        float sum_sq_k = 0.0f;
+        for (size_t i = 0; i < 128; ++i) sum_sq_k += k_j[i] * k_j[i];
+        float inv_norm_k = 1.0f / std::sqrt(sum_sq_k + 1e-6f);
+        for (size_t i = 0; i < 128; ++i) k_norm[j * 128 + i] = k_j[i] * inv_norm_k;
+    }
+
+    const float* w_ssm_norm = static_cast<const float*>(weights_.ssm_norm_weight);
+
+    // 2. Sequential recurrence across 32 value heads
+    for (size_t h = 0; h < 32; ++h) {
+        size_t j = h / 2; // Key/Query head index (repeat_interleave(2))
+        const float* q_h = q_norm + j * 128;
+        const float* k_h = k_norm + j * 128;
+        const float* v_h = v_slice + h * 128;
+
+        float* S_h = st.S.data() + h * 16384;
+        float lam = lambda_h[h];
+        float beta = beta_h[h];
+
+        // Step A: State decay
+        for (size_t i = 0; i < 16384; ++i) {
+            S_h[i] *= lam;
+        }
+
+        // Step B: Associative memory retrieval kv_mem = k_h @ S_h
+        // Step C: Delta error correction delta = beta * (v_h - kv_mem)
+        float delta[128];
+        for (size_t c = 0; c < 128; ++c) {
+            float kv_mem_c = 0.0f;
+            for (size_t r = 0; r < 128; ++r) {
+                kv_mem_c += k_h[r] * S_h[r * 128 + c];
+            }
+            delta[c] = beta * (v_h[c] - kv_mem_c);
+        }
+
+        // Step D: Outer product update S_h += k_h (x) delta
+        // Step E: Query readout y_h = q_h @ S_h
+        float y_raw[128] = {0.0f};
+        for (size_t r = 0; r < 128; ++r) {
+            float k_r = k_h[r];
+            float q_r = q_h[r];
+            for (size_t c = 0; c < 128; ++c) {
+                S_h[r * 128 + c] += k_r * delta[c];
+                y_raw[c] += q_r * S_h[r * 128 + c];
+            }
+        }
+
+        // Step F: RMSNorm across the 128-dim head readout
+        float sum_sq_y = 0.0f;
+        for (size_t i = 0; i < 128; ++i) sum_sq_y += y_raw[i] * y_raw[i];
+        float inv_rms_y = 1.0f / std::sqrt((sum_sq_y / 128.0f) + 1e-6f);
+
+        for (size_t i = 0; i < 128; ++i) {
+            y_heads_out[h * 128 + i] = y_raw[i] * inv_rms_y * w_ssm_norm[i];
+        }
+    }
+}
+
+void SsmLayer::forward_token(const float* x_post_norm, SsmLayerState& st, float* y_out) {
+    // 1. Projections: mixed_qkv [8192] and z_gate [4096]
+    std::vector<float> mixed_qkv_raw(8192);
+    std::vector<float> z_gate(4096);
+
+    QuantizationKernel::fused_gemv_q8_0(
+        reinterpret_cast<const BlockQ8_0*>(weights_.attn_qkv_weight),
+        x_post_norm, mixed_qkv_raw.data(), 8192, 2048);
+
+    QuantizationKernel::fused_gemv_q8_0(
+        reinterpret_cast<const BlockQ8_0*>(weights_.attn_gate_weight),
+        x_post_norm, z_gate.data(), 4096, 2048);
+
+    // 2. Compute decay and write gates
+    float lambda_h[32];
+    float beta_h[32];
+    compute_gates(x_post_norm, lambda_h, beta_h);
+
+    // 3. Causal Conv1D + SiLU across all 8192 channels
+    std::vector<float> tilde_x(8192);
+    conv_and_silu_step(mixed_qkv_raw.data(), st, tilde_x.data());
+
+    // 4. Slices: Q (0..2047), K (2048..4095), V (4096..8191)
+    const float* q_slice = tilde_x.data() + 0;
+    const float* k_slice = tilde_x.data() + 2048;
+    const float* v_slice = tilde_x.data() + 4096;
+
+    // 5. Gated DeltaNet recurrence across 32 heads
+    std::vector<float> y_heads(4096);
+    recurrence_step(q_slice, k_slice, v_slice, lambda_h, beta_h, st, y_heads.data());
+
+    // 6. Output Gating: y_gated = y_heads * SiLU(z)
+    std::vector<float> y_gated(4096);
+    for (size_t i = 0; i < 4096; ++i) {
+        y_gated[i] = y_heads[i] * silu_f(z_gate[i]);
+    }
+
+    // 7. Final linear projection back to model hidden dimension (2048)
+    QuantizationKernel::fused_gemv_q8_0(
+        reinterpret_cast<const BlockQ8_0*>(weights_.ssm_out_weight),
+        y_gated.data(), y_out, 2048, 4096);
+}
+
+} // namespace nexus

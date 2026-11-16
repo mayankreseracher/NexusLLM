@@ -54,6 +54,7 @@ add_library(nexus_engine SHARED
     src/paged_cache.cpp
     src/quantization.cpp
     src/moe_router.cpp
+    src/ssm_gdn.cpp
     src/transformer_engine.cpp
     src/forward_pass.cpp
     src/nexus_engine.cpp
@@ -196,6 +197,16 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_moe_layer_real PRIVATE pthread)
 endif()
 
+# Phase 6 Stage D: Real-weight SSM (Gated DeltaNet) layer forward test
+add_executable(test_ssm_layer_real tests/test_ssm_layer_real.cpp)
+target_link_libraries(test_ssm_layer_real PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_ssm_layer_real PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_ssm_layer_real PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
@@ -263,6 +274,10 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_moe_layer_real PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_ssm_layer_real PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
