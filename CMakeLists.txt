@@ -187,6 +187,15 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_attention_layer_real PRIVATE pthread)
 endif()
 
+add_executable(test_moe_layer_real tests/test_moe_layer_real.cpp)
+target_link_libraries(test_moe_layer_real PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_moe_layer_real PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_moe_layer_real PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
@@ -250,6 +259,10 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_attention_layer_real PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_moe_layer_real PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
