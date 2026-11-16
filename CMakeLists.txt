@@ -168,16 +168,6 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_turboquant_step4 PRIVATE pthread)
 endif()
 
-# Stage 0: Real Model Load
-add_executable(test_real_model_load tests/test_real_model_load.cpp)
-target_link_libraries(test_real_model_load PRIVATE nexus_engine)
-if(OpenMP_CXX_FOUND AND NOT MSVC)
-    target_link_libraries(test_real_model_load PRIVATE OpenMP::OpenMP_CXX)
-endif()
-if(UNIX AND NOT APPLE)
-    target_link_libraries(test_real_model_load PRIVATE pthread)
-endif()
-
 # Phase 6 Stage A: MXFP4 Dequantization Test
 add_executable(test_mxfp4_dequant tests/test_mxfp4_dequant.cpp)
 target_link_libraries(test_mxfp4_dequant PRIVATE nexus_engine)
@@ -186,6 +176,15 @@ if(OpenMP_CXX_FOUND AND NOT MSVC)
 endif()
 if(UNIX AND NOT APPLE)
     target_link_libraries(test_mxfp4_dequant PRIVATE pthread)
+endif()
+
+add_executable(test_attention_layer_real tests/test_attention_layer_real.cpp)
+target_link_libraries(test_attention_layer_real PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_attention_layer_real PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_attention_layer_real PRIVATE pthread)
 endif()
 
 if(APPLE)
@@ -246,11 +245,11 @@ elseif(UNIX)
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
-    set_target_properties(test_real_model_load PROPERTIES
+    set_target_properties(test_mxfp4_dequant PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
-    set_target_properties(test_mxfp4_dequant PROPERTIES
+    set_target_properties(test_attention_layer_real PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )

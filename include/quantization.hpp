@@ -69,14 +69,26 @@ class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
     static inline float fp16_to_fp32(uint16_t h) {
-        uint32_t w = (h & 0x7fff) << 13;
         uint32_t sign = (h & 0x8000) << 16;
         uint32_t exp = (h & 0x7c00) >> 10;
+        uint32_t mant = h & 0x03ff;
+
+        if (exp == 0) {
+            if (mant == 0) {
+                float out;
+                std::memcpy(&out, &sign, 4);
+                return out;
+            }
+            // Subnormal FP16: val = mant * 2^(-24)
+            float out = static_cast<float>(mant) * (1.0f / 16777216.0f);
+            if (h & 0x8000) out = -out;
+            return out;
+        }
         if (exp == 0x1f) {
             return 0.0f; // Inf/NaN simplified
         }
+        uint32_t val = sign | ((exp + (127 - 15)) << 23) | (mant << 13);
         float out;
-        uint32_t val = sign | (w + (0x70 << 23));
         std::memcpy(&out, &val, 4);
         return out;
     }
