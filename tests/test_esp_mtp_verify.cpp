@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cmath>
 #include <stdexcept>
+#include <algorithm>
 
 namespace nexus {
 

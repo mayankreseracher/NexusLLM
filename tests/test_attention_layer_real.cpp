@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cassert>
 #include <cstring>
+#include <algorithm>
 
 using namespace nexus;
 

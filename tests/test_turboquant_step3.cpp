@@ -15,16 +15,26 @@
 #include <iomanip>
 #include <csignal>
 #include <csetjmp>
+#if !defined(_WIN32)
 #include <sys/types.h>
-#include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 using namespace nexus;
 
+#if defined(_WIN32)
+static jmp_buf g_abort_jump_buf;
+static void on_abort_signal(int) {
+    longjmp(g_abort_jump_buf, 1);
+}
+#define NEXUS_SETJMP(buf) setjmp(buf)
+#else
 static sigjmp_buf g_abort_jump_buf;
 static void on_abort_signal(int) {
     siglongjmp(g_abort_jump_buf, 1);
 }
+#define NEXUS_SETJMP(buf) sigsetjmp(buf, 1)
+#endif
 
 // ============================================================================
 // Gate 1: Flag-off Identity
@@ -324,7 +334,7 @@ void test_gate5_shared_block_safety_assertion() {
 
         signal(SIGABRT, on_abort_signal);
         volatile bool caught_5a = false;
-        if (sigsetjmp(g_abort_jump_buf, 1) == 0) {
+        if (NEXUS_SETJMP(g_abort_jump_buf) == 0) {
             // This MUST assert-fail and call abort() / SIGABRT
             blk.ensure_quantized_storage(0, 2, 2, 128, 0, k.data(), &config);
         } else {
@@ -359,7 +369,7 @@ void test_gate5_shared_block_safety_assertion() {
 
         signal(SIGABRT, on_abort_signal);
         volatile bool caught_5b = false;
-        if (sigsetjmp(g_abort_jump_buf, 1) == 0) {
+        if (NEXUS_SETJMP(g_abort_jump_buf) == 0) {
             // This MUST trigger assert(blk->ref_count == 1) in forward_token
             engine5.forward_token(10, 0, blocks5, 0.0f);
         } else {

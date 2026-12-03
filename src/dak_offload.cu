@@ -1,6 +1,7 @@
 #include "dak_offload.hpp"
 #include <cstring>
 #include <cmath>
+#include <algorithm>
 #include <iostream>
 
 #if defined(__CUDACC__)

@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <queue>
 #include <unordered_set>
+#include <algorithm>
 
 namespace nexus {
 

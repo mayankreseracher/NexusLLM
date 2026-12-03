@@ -6,6 +6,7 @@
 #include "disaggregated_pipeline.hpp"
 #include <iostream>
 #include <random>
+#include <algorithm>
 
 namespace nexus {
 

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <random>
 #include <cassert>
+#include <algorithm>
 
 namespace nexus {
 

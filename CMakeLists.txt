@@ -54,6 +54,7 @@ add_library(nexus_engine SHARED
     src/model_loader.cpp
     src/detokenizer.cpp
     src/spec_attn.cpp
+    src/louver.cpp
     src/paged_cache.cpp
     src/quantization.cpp
     src/moe_router.cpp
@@ -251,6 +252,13 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_spec_attn PRIVATE pthread)
 endif()
 
+# Paper #5: Louver (arXiv:2605.06763) halfspace range-search sparse indexer
+add_executable(test_louver tests/test_louver.cpp)
+target_link_libraries(test_louver PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_louver PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
@@ -342,6 +350,10 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_spec_attn PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_louver PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
