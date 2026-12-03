@@ -1,0 +1,26 @@
+{
+  "reference_file": "scratch/llama_approx_tokens.txt",
+  "reference_mode": "APPROXIMATE",
+  "compared_steps": 12,
+  "first_divergence_index": 0,
+  "exact_matches": 0,
+  "diverged_tokens": 12,
+  "divergence_rate": 1,
+  "top5_evaluated_steps": 3,
+  "top5_overlap_count": 0,
+  "top5_overlap_rate": 0,
+  "steps": [
+    {"step": 0, "nexus_id": 171143, "expect_id": 271, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 11.9434},
+    {"step": 1, "nexus_id": 107614, "expect_id": 248068, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 11.8787},
+    {"step": 2, "nexus_id": 243694, "expect_id": 271, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 11.5585},
+    {"step": 3, "nexus_id": 127360, "expect_id": 248069, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 4, "nexus_id": 127360, "expect_id": 271, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 5, "nexus_id": 127360, "expect_id": 332, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 6, "nexus_id": 127360, "expect_id": 12554, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 7, "nexus_id": 127360, "expect_id": 64700, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 8, "nexus_id": 127360, "expect_id": 198, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 9, "nexus_id": 127360, "expect_id": 12, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 10, "nexus_id": 127360, "expect_id": 13453, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0},
+    {"step": 11, "nexus_id": 127360, "expect_id": 25, "exact_match": false, "expect_top5_rank": -1, "expect_vocab_rank": -1, "expect_logit": 0, "top1_logit": 0}
+  ]
+}

@@ -211,6 +211,10 @@ public:
     // Scalar reference dequantizer for MXFP4 (GGML Type 39)
     // k must be a multiple of QK_MXFP4 (32)
     static void dequantize_row_mxfp4(const BlockMXFP4* x, float* y, size_t k);
+
+    // Verified reference dequantizer for GGUF Q8_0 (GGML Type 8, 32 elements per block, 34 bytes)
+    // k must be a multiple of 32
+    static void dequantize_row_q8_0(const BlockQ8_0* x, float* y, size_t k);
 };
 
 // ============================================================================

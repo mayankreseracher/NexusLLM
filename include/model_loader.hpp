@@ -4,6 +4,7 @@
 #include "memory_tier.hpp"
 #include <fstream>
 #include <map>
+#include <string_view>
 
 namespace nexus {
 
@@ -25,6 +26,35 @@ struct ModelMetadata {
     std::map<std::string, std::string> custom_attributes;
 };
 
+// Zero-copy view into mmap'd GGUF tokenizer metadata.
+// All string_view entries and raw pointers remain valid ONLY while the owning
+// UniversalModelLoader holds the mapped file (cleared on unmap_file()).
+struct GgufVocabView {
+    std::string tokenizer_model;
+    std::string tokenizer_pre;
+    std::vector<std::string_view> tokens;
+    const uint8_t* token_types_raw = nullptr;
+    size_t token_types_count = 0;
+    uint32_t token_type_elem_size = 4;
+    int32_t bos_token_id = -1;
+    int32_t eos_token_id = -1;
+    int32_t padding_token_id = -1;
+    bool is_mapped = false;
+
+    void clear() {
+        tokenizer_model.clear();
+        tokenizer_pre.clear();
+        tokens.clear();
+        token_types_raw = nullptr;
+        token_types_count = 0;
+        token_type_elem_size = 4;
+        bos_token_id = -1;
+        eos_token_id = -1;
+        padding_token_id = -1;
+        is_mapped = false;
+    }
+};
+
 class UniversalModelLoader {
 public:
     UniversalModelLoader(std::shared_ptr<MemoryTierManager> tier_mgr);
@@ -40,12 +70,14 @@ public:
     NexusStatus load_onnx(const std::string& filepath);
 
     const ModelMetadata& get_metadata() const { return metadata_; }
+    const GgufVocabView& get_vocab_view() const { return vocab_view_; }
     ModelFormat get_detected_format() const { return detected_format_; }
     size_t get_loaded_tensor_count() const { return loaded_tensors_.size(); }
 
 private:
     std::shared_ptr<MemoryTierManager> tier_mgr_;
     ModelMetadata metadata_;
+    GgufVocabView vocab_view_;
     ModelFormat detected_format_ = ModelFormat::SAFETENSORS;
     std::vector<std::string> loaded_tensors_;
 

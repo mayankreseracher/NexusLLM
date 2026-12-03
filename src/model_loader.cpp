@@ -31,6 +31,7 @@ UniversalModelLoader::~UniversalModelLoader() {
 }
 
 void UniversalModelLoader::unmap_file() {
+    vocab_view_.clear();
 #if defined(NEXUS_PLATFORM_WINDOWS)
     if (mmap_base_) {
         UnmapViewOfFile(mmap_base_);
@@ -325,6 +326,7 @@ NexusStatus UniversalModelLoader::load_safetensors(const std::string& filepath) 
         tier_mgr_->clear_registry();
     }
     loaded_tensors_.clear();
+    vocab_view_.clear();
 
     std::ifstream file(filepath, std::ios::binary);
     if (!file.is_open()) {
@@ -410,6 +412,7 @@ NexusStatus UniversalModelLoader::load_safetensors(const std::string& filepath) 
 
     std::cout << "[UniversalModelLoader] Loaded " << loaded_tensors_.size() 
               << " SafeTensors parameters into Tier 1 Host RAM." << std::endl;
+    vocab_view_.is_mapped = !vocab_view_.tokens.empty();
     metadata_.is_loaded = true;
     return NexusStatus::SUCCESS;
 }
@@ -421,6 +424,7 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
         tier_mgr_->clear_registry();
     }
     loaded_tensors_.clear();
+    vocab_view_.clear();
 
 #if defined(NEXUS_PLATFORM_WINDOWS)
     HANDLE hFile = CreateFileA(
@@ -557,6 +561,10 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
             }
             if (key == "general.architecture") {
                 metadata_.architecture = str_val;
+            } else if (key == "tokenizer.ggml.model") {
+                vocab_view_.tokenizer_model = str_val;
+            } else if (key == "tokenizer.ggml.pre") {
+                vocab_view_.tokenizer_pre = str_val;
             }
             metadata_.custom_attributes[key] = str_val;
         } else if (val_type == 9) { // ARRAY
@@ -567,13 +575,18 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
             uint32_t elem_type = *reinterpret_cast<const uint32_t*>(ptr); ptr += 4;
             uint64_t arr_len = *reinterpret_cast<const uint64_t*>(ptr); ptr += 8;
 
-            if (key == "tokenizer.ggml.tokens" || key.find(".tokens") != std::string::npos) {
+            const bool is_tokens_key = (key == "tokenizer.ggml.tokens");
+            if (is_tokens_key || key.find(".tokens") != std::string::npos) {
                 if (arr_len > 0) {
                     metadata_.vocab_size = static_cast<uint32_t>(arr_len);
                 }
             }
 
             if (elem_type == 8) { // Array of strings
+                if (is_tokens_key) {
+                    vocab_view_.tokens.clear();
+                    vocab_view_.tokens.reserve(static_cast<size_t>(arr_len));
+                }
                 for (uint64_t a = 0; a < arr_len; ++a) {
                     if (ptr + 8 > end) {
                         unmap_file();
@@ -583,6 +596,12 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
                     if (ptr + slen > end) {
                         unmap_file();
                         return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
+                    }
+                    if (is_tokens_key) {
+                        vocab_view_.tokens.emplace_back(
+                            reinterpret_cast<const char*>(ptr),
+                            static_cast<size_t>(slen)
+                        );
                     }
                     ptr += slen;
                 }
@@ -597,6 +616,11 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
                 if (ptr + total_skip > end) {
                     unmap_file();
                     return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
+                }
+                if (key == "tokenizer.ggml.token_type" && (elem_type == 4 || elem_type == 5)) {
+                    vocab_view_.token_types_raw = ptr;
+                    vocab_view_.token_types_count = static_cast<size_t>(arr_len);
+                    vocab_view_.token_type_elem_size = 4;
                 }
                 ptr += total_skip;
             }
@@ -661,6 +685,12 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
                     metadata_.is_moe = (metadata_.num_experts > 1);
                 } else if (key.find(".expert_used_count") != std::string::npos) {
                     metadata_.num_experts_per_tok = static_cast<uint32_t>(uint_val);
+                } else if (key == "tokenizer.ggml.bos_token_id") {
+                    vocab_view_.bos_token_id = static_cast<int32_t>(uint_val);
+                } else if (key == "tokenizer.ggml.eos_token_id") {
+                    vocab_view_.eos_token_id = static_cast<int32_t>(uint_val);
+                } else if (key == "tokenizer.ggml.padding_token_id") {
+                    vocab_view_.padding_token_id = static_cast<int32_t>(uint_val);
                 }
             }
         }
@@ -846,6 +876,7 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
               << metadata_.num_key_value_heads << ", vocab=" 
               << metadata_.vocab_size << ")." << std::endl;
 
+    vocab_view_.is_mapped = !vocab_view_.tokens.empty();
     metadata_.is_loaded = true;
     return NexusStatus::SUCCESS;
 }

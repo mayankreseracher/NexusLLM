@@ -1,0 +1,12 @@
+[
+  {
+    "name": "P5-kernel",
+    "prompt_text": "Generate kernels written in C for running AI models on limited hardware. Explain the constraints briefly, then provide one compact C kernel example and state its assumptions.",
+    "token_ids": [
+      30097, 61369, 5158, 303, 351, 364, 4162, 14791, 3983, 383,
+      6973, 11436, 13, 79091, 279, 16484, 25899, 11, 1179, 3300,
+      799, 16338, 351, 9705, 3010, 321, 1528, 1141, 30800, 13
+    ],
+    "n_new_tokens": 128
+  }
+]

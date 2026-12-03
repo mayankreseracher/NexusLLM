@@ -13,6 +13,7 @@ endif()
 
 # Architecture & OS Specific Tuning
 if(MSVC)
+    set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
     add_compile_options(/O2 /W3 /EHsc /arch:AVX2)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 elseif(APPLE)
@@ -51,6 +52,8 @@ set_source_files_properties(src/dak_offload.cu PROPERTIES LANGUAGE CXX)
 add_library(nexus_engine SHARED
     src/memory_tier.cpp
     src/model_loader.cpp
+    src/detokenizer.cpp
+    src/spec_attn.cpp
     src/paged_cache.cpp
     src/quantization.cpp
     src/moe_router.cpp
@@ -207,6 +210,47 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_ssm_layer_real PRIVATE pthread)
 endif()
 
+# Phase 6 Stage E: Full 40-layer forward assembly test on real weights
+add_executable(test_full_model_real tests/test_full_model_real.cpp)
+target_link_libraries(test_full_model_real PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(test_full_model_real PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_full_model_real PRIVATE pthread)
+endif()
+
+# Phase 6 Stage E2: Prompt-based benchmark runner
+add_executable(bench_prompt_real benchmarks/bench_prompt_real.cpp)
+target_link_libraries(bench_prompt_real PRIVATE nexus_engine)
+if(OpenMP_CXX_FOUND AND NOT MSVC)
+    target_link_libraries(bench_prompt_real PRIVATE OpenMP::OpenMP_CXX)
+endif()
+if(UNIX AND NOT APPLE)
+    target_link_libraries(bench_prompt_real PRIVATE pthread)
+endif()
+
+# Phase 6 Stage E2: Independent real-byte embedding decoding test
+add_executable(test_embedding_decode tests/test_embedding_decode.cpp)
+target_link_libraries(test_embedding_decode PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_embedding_decode PRIVATE pthread)
+endif()
+
+# Phase 6 T1: Lookup-only GGUF detokenizer verification & run inspection
+add_executable(test_detokenizer tests/test_detokenizer.cpp)
+target_link_libraries(test_detokenizer PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_detokenizer PRIVATE pthread)
+endif()
+
+# Paper #4: SpecAttn (arXiv:2602.07223) verification-guided sparse speculative attention
+add_executable(test_spec_attn tests/test_spec_attn.cpp)
+target_link_libraries(test_spec_attn PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_spec_attn PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
@@ -278,6 +322,26 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_ssm_layer_real PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_full_model_real PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(bench_prompt_real PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_embedding_decode PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_detokenizer PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_spec_attn PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )

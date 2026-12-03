@@ -379,12 +379,7 @@ int32_t TransformerEngine::forward_token(
         } else if (dt_emb == DataType::GGUF_Q8_0) {
             size_t blocks_per_row = hidden_size_ / 32;
             const BlockQ8_0* blocks = static_cast<const BlockQ8_0*>(emb_raw) + (safe_tok * blocks_per_row);
-            for (size_t b = 0; b < blocks_per_row; ++b) {
-                float d = QuantizationKernel::fp16_to_fp32(blocks[b].d);
-                for (size_t j = 0; j < 32; ++j) {
-                    act_x_[b * 32 + j] = blocks[b].qs[j] * d;
-                }
-            }
+            QuantizationKernel::dequantize_row_q8_0(blocks, act_x_.data(), hidden_size_);
         } else if (dt_emb == DataType::GGUF_Q5_K) {
             size_t blocks_per_row = hidden_size_ / QK_K;
             const BlockQ5_K* blocks = static_cast<const BlockQ5_K*>(emb_raw) + (safe_tok * blocks_per_row);

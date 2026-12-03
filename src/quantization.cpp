@@ -536,6 +536,21 @@ void QuantizationKernel::dequantize_row_mxfp4(const BlockMXFP4* x, float* y, siz
     }
 }
 
+void QuantizationKernel::dequantize_row_q8_0(const BlockQ8_0* x, float* y, size_t k) {
+    assert(k % 32 == 0);
+    const size_t nb = k / 32;
+
+    for (size_t b = 0; b < nb; ++b) {
+        const float d = fp16_to_fp32(x[b].d);
+        float* out = y + b * 32;
+        const int8_t* qs = x[b].qs;
+
+        for (size_t j = 0; j < 32; ++j) {
+            out[j] = d * static_cast<float>(qs[j]);
+        }
+    }
+}
+
 void QuantizationKernel::fused_gemv_q5_k(const BlockQ5_K* W_q5_k,
                                         const float* x,
                                         float* y,

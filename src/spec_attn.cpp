@@ -1,0 +1,148 @@
+#include "spec_attn.hpp"
+#include <algorithm>
+#include <cmath>
+#include <unordered_set>
+
+namespace nexus {
+
+std::vector<float> SpecAttnIndexer::aggregate_page_attention_scores(
+    const float* attn_weights,
+    size_t num_queries,
+    size_t seq_len,
+    size_t num_blocks
+) {
+    std::vector<float> scores(num_blocks, 0.0f);
+    if (!attn_weights || num_queries == 0 || seq_len == 0 || num_blocks == 0) {
+        return scores;
+    }
+
+    for (size_t q = 0; q < num_queries; ++q) {
+        const float* row = attn_weights + q * seq_len;
+        for (size_t pos = 0; pos < seq_len; ++pos) {
+            const size_t b_idx = pos / BLOCK_SIZE;
+            if (b_idx < num_blocks) {
+                scores[b_idx] += row[pos];
+            }
+        }
+    }
+
+    const float inv_q = 1.0f / static_cast<float>(num_queries);
+    for (float& s : scores) {
+        s *= inv_q;
+    }
+    return scores;
+}
+
+void SpecAttnIndexer::record_verification_attention(
+    size_t layer_idx,
+    size_t kv_head_idx,
+    const std::vector<int32_t>& block_table,
+    const std::vector<float>& page_scores,
+    float ema_alpha
+) {
+    const size_t n = std::min(block_table.size(), page_scores.size());
+    if (n == 0) return;
+
+    auto& head_map = page_scores_[make_key(layer_idx, kv_head_idx)];
+    const float alpha = std::clamp(ema_alpha, 0.0f, 1.0f);
+
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t pid = block_table[i];
+        const float s = page_scores[i];
+        auto it = head_map.find(pid);
+        if (it == head_map.end()) {
+            head_map.emplace(pid, s);
+        } else {
+            it->second = alpha * it->second + (1.0f - alpha) * s;
+        }
+    }
+}
+
+SparsityPartition SpecAttnIndexer::select_draft_pages(
+    size_t layer_idx,
+    size_t kv_head_idx,
+    const std::vector<int32_t>& block_table,
+    const SpecAttnConfig& cfg
+) const {
+    SparsityPartition part;
+    const size_t total = block_table.size();
+    if (total == 0) return part;
+
+    const auto head_it = page_scores_.find(make_key(layer_idx, kv_head_idx));
+    // Cold-start fallback: before any verification scores are recorded, keep full block_table.
+    if (head_it == page_scores_.end() || head_it->second.empty()) {
+        part.selected_page_ids = block_table;
+        return part;
+    }
+
+    const size_t sink_end = std::min(cfg.sink_pages, total);
+    const size_t recent_start = (total > cfg.recent_window_pages)
+        ? std::max(sink_end, total - cfg.recent_window_pages)
+        : sink_end;
+
+    std::vector<bool> selected(total, false);
+    for (size_t i = 0; i < sink_end; ++i) selected[i] = true;
+    for (size_t i = recent_start; i < total; ++i) selected[i] = true;
+
+    const size_t pinned_count = sink_end + (total - recent_start);
+    const size_t target_total = std::min(
+        total,
+        std::max(cfg.min_pages, static_cast<size_t>(std::ceil(cfg.retention_ratio * static_cast<float>(total))))
+    );
+
+    if (target_total > pinned_count && recent_start > sink_end) {
+        const size_t budget_mid = target_total - pinned_count;
+        std::vector<std::pair<float, size_t>> mid_candidates;
+        mid_candidates.reserve(recent_start - sink_end);
+
+        const auto& head_map = head_it->second;
+        for (size_t i = sink_end; i < recent_start; ++i) {
+            auto it = head_map.find(block_table[i]);
+            const float score = (it != head_map.end()) ? it->second : 0.0f;
+            mid_candidates.emplace_back(score, i);
+        }
+
+        const size_t take = std::min(budget_mid, mid_candidates.size());
+        std::partial_sort(
+            mid_candidates.begin(),
+            mid_candidates.begin() + take,
+            mid_candidates.end(),
+            [](const auto& a, const auto& b) {
+                if (a.first != b.first) return a.first > b.first;
+                return a.second < b.second;
+            }
+        );
+
+        for (size_t k = 0; k < take; ++k) {
+            selected[mid_candidates[k].second] = true;
+        }
+        if (take > 0) {
+            part.score_threshold = mid_candidates[take - 1].first;
+        }
+    }
+
+    part.selected_page_ids.reserve(target_total);
+    for (size_t i = 0; i < total; ++i) {
+        if (selected[i]) {
+            part.selected_page_ids.push_back(block_table[i]);
+        }
+    }
+    return part;
+}
+
+void SpecAttnIndexer::evict_page(int32_t page_id) {
+    for (auto& kv : page_scores_) {
+        kv.second.erase(page_id);
+    }
+}
+
+void SpecAttnIndexer::reset() {
+    page_scores_.clear();
+}
+
+size_t SpecAttnIndexer::tracked_page_count(size_t layer_idx, size_t kv_head_idx) const {
+    auto it = page_scores_.find(make_key(layer_idx, kv_head_idx));
+    return (it != page_scores_.end()) ? it->second.size() : 0;
+}
+
+} // namespace nexus
