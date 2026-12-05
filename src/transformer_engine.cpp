@@ -598,6 +598,11 @@ int32_t TransformerEngine::forward_token(
                 }
                 if (slot + 1 > blk->tokens_occupied) blk->tokens_occupied = slot + 1;
                 blk->update_centroid(l, num_kv_heads_, head_dim_);
+                if (unique_sparse_enabled_) {
+                    for (size_t kv_h = 0; kv_h < num_kv_heads_; ++kv_h) {
+                        unique_indexer_.index_block(l, kv_h, blk_id, *kv_mgr_, head_dim_);
+                    }
+                }
             }
         }
 
@@ -606,7 +611,16 @@ int32_t TransformerEngine::forward_token(
         const TurboQuantConfig* tq_cfg = turboquant_enabled_ ? &turboquant_config_ : nullptr;
         const std::vector<int32_t>* active_block_table = &block_table;
         std::vector<int32_t> scout_filtered_blocks;
-        if (scout_attention_enabled_ && tier_mgr_ && block_table.size() > 1) {
+        std::vector<int32_t> unique_filtered_blocks;
+        if (unique_sparse_enabled_ && kv_mgr_ && block_table.size() > unique_indexer_.config().top_k_blocks
+            && unique_indexer_.config().top_k_blocks > 0) {
+            SparsityPartition part = unique_indexer_.select_top_k_pages(
+                act_q_.data(), head_dim_, block_table, *kv_mgr_, l, 0);
+            if (!part.selected_page_ids.empty()) {
+                unique_filtered_blocks = std::move(part.selected_page_ids);
+                active_block_table = &unique_filtered_blocks;
+            }
+        } else if (scout_attention_enabled_ && tier_mgr_ && block_table.size() > 1) {
             auto scout_idx = tier_mgr_->poll_scout_result("default", l);
             if (scout_idx.has_value() && !scout_idx->is_stale && !scout_idx->top_block_ids.empty()) {
                 uint64_t age = MemoryTierManager::now_us() - scout_idx->computed_at_us;

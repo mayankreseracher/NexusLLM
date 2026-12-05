@@ -6,6 +6,7 @@
 #include "disaggregated_pipeline.hpp"
 #include "transformer_ops.hpp"
 #include "model_loader.hpp"
+#include "unique_attn.hpp"
 #include <vector>
 #include <string>
 #include <memory>
@@ -172,6 +173,18 @@ public:
     bool is_scout_attention_enabled() const { return scout_attention_enabled_; }
     size_t get_scout_top_k_blocks() const { return scout_top_k_blocks_; }
 
+    // UNIQUE (Paper #8, arXiv:2605.27740) training-free top-k sparse attention
+    void set_unique_sparse_enabled(bool enabled, size_t top_k_blocks = 8, float std_offset_alpha = 1.0f) {
+        unique_sparse_enabled_ = enabled;
+        UniqueConfig cfg = unique_indexer_.config();
+        cfg.top_k_blocks = top_k_blocks;
+        cfg.std_offset_alpha = std_offset_alpha;
+        unique_indexer_.set_config(cfg);
+    }
+    bool is_unique_sparse_enabled() const { return unique_sparse_enabled_; }
+    UniqueSparseIndexer& get_unique_indexer() { return unique_indexer_; }
+    const UniqueSparseIndexer& get_unique_indexer() const { return unique_indexer_; }
+
     void set_prefill_phase(bool is_prefill) { is_prefill_phase_ = is_prefill; }
     bool is_prefill_phase() const { return is_prefill_phase_; }
 
@@ -273,6 +286,10 @@ private:
     // ScoutAttention Configuration (Paper #6, arXiv:2603.27138)
     bool scout_attention_enabled_ = false;
     size_t scout_top_k_blocks_ = 0;
+
+    // UNIQUE Top-k Sparse Attention (Paper #8, arXiv:2605.27740)
+    bool unique_sparse_enabled_ = false;
+    UniqueSparseIndexer unique_indexer_;
 
     // Batched target forward pass for tree verification
     SpeculativeVerifyResult forward_batched_tree_verify(

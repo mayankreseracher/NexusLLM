@@ -55,6 +55,7 @@ add_library(nexus_engine SHARED
     src/detokenizer.cpp
     src/spec_attn.cpp
     src/louver.cpp
+    src/unique_attn.cpp
     src/paged_cache.cpp
     src/quantization.cpp
     src/moe_router.cpp
@@ -266,6 +267,13 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_scout_attention PRIVATE pthread)
 endif()
 
+# Paper #8: UNIQUE (arXiv:2605.27740) training-free top-k sparse attention
+add_executable(test_unique_attn tests/test_unique_attn.cpp)
+target_link_libraries(test_unique_attn PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_unique_attn PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
@@ -365,6 +373,10 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_scout_attention PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_unique_attn PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
