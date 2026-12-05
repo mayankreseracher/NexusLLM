@@ -164,6 +164,14 @@ public:
     void enable_triattention_capture(bool enable) { triattention_capture_enabled_ = enable; }
     bool is_triattention_capture_enabled() const { return triattention_capture_enabled_; }
 
+    // ScoutAttention (Paper #6, arXiv:2603.27138) CPU/GPU compute overlap
+    void set_scout_attention_enabled(bool enabled, size_t top_k_blocks = 0) {
+        scout_attention_enabled_ = enabled;
+        scout_top_k_blocks_ = top_k_blocks;
+    }
+    bool is_scout_attention_enabled() const { return scout_attention_enabled_; }
+    size_t get_scout_top_k_blocks() const { return scout_top_k_blocks_; }
+
     void set_prefill_phase(bool is_prefill) { is_prefill_phase_ = is_prefill; }
     bool is_prefill_phase() const { return is_prefill_phase_; }
 
@@ -261,6 +269,10 @@ private:
     bool turboquant_enabled_ = false;
     bool turboquant_keep_fp32_k_ = false;
     TurboQuantConfig turboquant_config_;
+
+    // ScoutAttention Configuration (Paper #6, arXiv:2603.27138)
+    bool scout_attention_enabled_ = false;
+    size_t scout_top_k_blocks_ = 0;
 
     // Batched target forward pass for tree verification
     SpeculativeVerifyResult forward_batched_tree_verify(

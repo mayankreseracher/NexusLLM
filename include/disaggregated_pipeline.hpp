@@ -106,6 +106,14 @@ public:
     size_t get_active_prefill_count() const;
     size_t get_active_decode_count() const;
 
+    // ScoutAttention (arXiv:2603.27138) Stale-Index Recall Watchdog
+    bool trigger_scout_recall_if_stale(
+        const std::string& request_id,
+        size_t layer_idx,
+        MemoryTierManager& tier_mgr,
+        size_t num_kv_heads = 1,
+        size_t top_k_blocks = 0);
+
 private:
     std::shared_ptr<PagedKVCacheManager> kv_mgr_;
     std::shared_ptr<DakCongestionController> congestion_controller_;

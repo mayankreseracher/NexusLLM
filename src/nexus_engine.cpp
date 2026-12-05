@@ -179,4 +179,43 @@ size_t DisaggregatedControlPlane::get_active_decode_count() const {
     return active_decode_pool_.size();
 }
 
+bool DisaggregatedControlPlane::trigger_scout_recall_if_stale(
+    const std::string& request_id,
+    size_t layer_idx,
+    MemoryTierManager& tier_mgr,
+    size_t num_kv_heads,
+    size_t top_k_blocks) {
+    auto idx = tier_mgr.poll_scout_result(request_id, layer_idx);
+    if (!idx.has_value()) {
+        return false;
+    }
+    uint64_t now = MemoryTierManager::now_us();
+    if (now > idx->computed_at_us && (now - idx->computed_at_us) > MemoryTierManager::SCOUT_STALE_US) {
+        tier_mgr.mark_scout_stale(request_id, layer_idx);
+        std::vector<int32_t> blocks;
+        {
+            std::lock_guard<std::mutex> lock(queue_mutex_);
+            auto it = all_requests_.find(request_id);
+            if (it != all_requests_.end()) {
+                blocks = it->second->assigned_block_ids;
+            }
+        }
+        if (blocks.empty()) {
+            blocks = idx->top_block_ids;
+        }
+        if (!blocks.empty()) {
+            ScoutScoreTask task;
+            task.request_id = request_id;
+            task.layer_idx = layer_idx;
+            task.candidate_block_ids = std::move(blocks);
+            task.num_kv_heads = num_kv_heads;
+            task.top_k_blocks = top_k_blocks;
+            task.issued_at_us = now;
+            tier_mgr.submit_scout_task(std::move(task));
+        }
+        return true;
+    }
+    return false;
+}
+
 } // namespace nexus

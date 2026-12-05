@@ -259,6 +259,13 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_louver PRIVATE pthread)
 endif()
 
+# Paper #6: ScoutAttention (arXiv:2603.27138) CPU/GPU compute overlap
+add_executable(test_scout_attention tests/test_scout_attention.cpp)
+target_link_libraries(test_scout_attention PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_scout_attention PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
@@ -354,6 +361,10 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_louver PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_scout_attention PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )

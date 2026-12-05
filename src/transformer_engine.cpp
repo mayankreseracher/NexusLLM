@@ -15,6 +15,9 @@ TransformerEngine::TransformerEngine(
     : tier_mgr_(tier_mgr), kv_mgr_(kv_mgr), metadata_(metadata) {
 
     // Configure dimensions
+    if (tier_mgr_ && kv_mgr_) {
+        tier_mgr_->attach_kv_cache(kv_mgr_);
+    }
     bool has_external_weights = (tier_mgr_ && tier_mgr_->get_stats().tier1_inactive_bytes > 0);
     if (has_external_weights && metadata_.hidden_size > 0) {
         hidden_size_ = metadata_.hidden_size;
@@ -403,6 +406,16 @@ int32_t TransformerEngine::forward_token(
         // Dynamic Tiering Overlapped Double-Buffering: trigger async prefetch for entire layer l+1
         if (l + 1 < num_layers_ && tier_mgr_) {
             tier_mgr_->prefetch_layer_async(l + 1);
+            if (scout_attention_enabled_ && !block_table.empty()) {
+                ScoutScoreTask scout_task;
+                scout_task.request_id = "default";
+                scout_task.layer_idx = l + 1;
+                scout_task.candidate_block_ids = block_table;
+                scout_task.num_kv_heads = num_kv_heads_;
+                scout_task.top_k_blocks = scout_top_k_blocks_;
+                scout_task.issued_at_us = MemoryTierManager::now_us();
+                tier_mgr_->submit_scout_task(std::move(scout_task));
+            }
         }
 
         // Pointer offsets into layer weights or dynamically activated Tier 0 parameters
@@ -591,10 +604,27 @@ int32_t TransformerEngine::forward_token(
         // PagedAttention Multi-Head / Grouped-Query Decode & Prefill
         // Step 4 (Task 4.1): In Step 4, tq_cfg is passed to BOTH prefill and decode attention
         const TurboQuantConfig* tq_cfg = turboquant_enabled_ ? &turboquant_config_ : nullptr;
+        const std::vector<int32_t>* active_block_table = &block_table;
+        std::vector<int32_t> scout_filtered_blocks;
+        if (scout_attention_enabled_ && tier_mgr_ && block_table.size() > 1) {
+            auto scout_idx = tier_mgr_->poll_scout_result("default", l);
+            if (scout_idx.has_value() && !scout_idx->is_stale && !scout_idx->top_block_ids.empty()) {
+                uint64_t age = MemoryTierManager::now_us() - scout_idx->computed_at_us;
+                if (age <= MemoryTierManager::SCOUT_STALE_US) {
+                    scout_filtered_blocks = scout_idx->top_block_ids;
+                    int32_t active_blk = block_table.back();
+                    if (std::find(scout_filtered_blocks.begin(), scout_filtered_blocks.end(), active_blk)
+                        == scout_filtered_blocks.end()) {
+                        scout_filtered_blocks.push_back(active_blk);
+                    }
+                    active_block_table = &scout_filtered_blocks;
+                }
+            }
+        }
         if (backend_) {
             backend_->paged_attention_decode(
                 act_q_.data(),
-                block_table,
+                *active_block_table,
                 *kv_mgr_,
                 l,
                 position,
@@ -606,7 +636,7 @@ int32_t TransformerEngine::forward_token(
         } else {
             TransformerOps::paged_attention_decode(
                 act_q_.data(),
-                block_table,
+                *active_block_table,
                 *kv_mgr_,
                 l,
                 position,

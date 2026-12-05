@@ -7,8 +7,12 @@
 #include <queue>
 #include <unordered_set>
 #include <algorithm>
+#include <optional>
+#include <chrono>
 
 namespace nexus {
+
+class PagedKVCacheManager;
 
 // ============================================================================
 // DAK PCIe Congestion Controller (arXiv:2604.26074 Section 4)
@@ -176,6 +180,27 @@ struct WorkingBufferSlot {
     std::atomic<bool> in_use{false};
 };
 
+// ============================================================================
+// ScoutAttention (Paper #6, arXiv:2603.27138) CPU/GPU Compute Overlap
+// Pre-scores HBM-resident KV blocks on CPU one layer ahead of GPU attention.
+// ============================================================================
+struct ScoutScoreTask {
+    std::string request_id;
+    size_t layer_idx = 0;                    // Layer being pre-scored (ahead of GPU)
+    std::vector<int32_t> candidate_block_ids;
+    size_t num_kv_heads = 1;
+    size_t top_k_blocks = 0;                 // 0 = return all sorted blocks
+    uint64_t issued_at_us = 0;
+};
+
+struct ScoutBlockIndex {
+    std::string request_id;
+    size_t layer_idx = 0;
+    std::vector<int32_t> top_block_ids;      // Ordered: highest score first
+    uint64_t computed_at_us = 0;
+    bool is_stale = false;
+};
+
 class MemoryTierManager {
 public:
     MemoryTierManager(size_t tier0_capacity_bytes, size_t tier1_capacity_bytes);
@@ -236,8 +261,22 @@ public:
     // Clear registry and reset allocations (called when loading a new model to eliminate stale synthetic weights)
     void clear_registry();
 
+    // ScoutAttention (arXiv:2603.27138) CPU-side pre-scoring API
+    static constexpr uint64_t SCOUT_STALE_US = 5000; // 5 ms periodic recall threshold
+    static uint64_t now_us() {
+        return static_cast<uint64_t>(
+            std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+    void attach_kv_cache(std::weak_ptr<PagedKVCacheManager> kv_mgr);
+    void submit_scout_task(ScoutScoreTask task);
+    std::optional<ScoutBlockIndex> poll_scout_result(const std::string& request_id, size_t layer_idx);
+    void mark_scout_stale(const std::string& request_id, size_t layer_idx);
+    void clear_scout_cache(const std::string& request_id = "");
+
 private:
     void prefetch_worker_loop();
+    float compute_scout_block_score(int32_t block_id, size_t layer_idx, size_t num_kv_heads) const;
 
     PlatformHardwareProfile platform_profile_;
     size_t tier0_capacity_;
@@ -273,6 +312,12 @@ private:
     // DAK Asynchronous TMA offload control plane
     bool enable_tma_offload_ = false;
     DakCongestionController dak_congestion_;
+
+    // ScoutAttention CPU/GPU overlap state
+    std::weak_ptr<PagedKVCacheManager> kv_mgr_;
+    std::queue<ScoutScoreTask> scout_task_queue_;
+    std::unordered_map<std::string, ScoutBlockIndex> scout_index_cache_;
+    mutable std::mutex scout_cache_mutex_;
 };
 
 } // namespace nexus

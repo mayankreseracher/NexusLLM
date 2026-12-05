@@ -1,4 +1,6 @@
 #include "memory_tier.hpp"
+#include "paged_cache.hpp"
+#include "quantization.hpp"
 #include <iostream>
 #include <algorithm>
 
@@ -400,23 +402,157 @@ NexusStatus MemoryTierManager::deactivate_layer(size_t layer_idx) {
     return NexusStatus::SUCCESS;
 }
 
+void MemoryTierManager::attach_kv_cache(std::weak_ptr<PagedKVCacheManager> kv_mgr) {
+    std::lock_guard<std::mutex> lock(prefetch_mutex_);
+    kv_mgr_ = std::move(kv_mgr);
+}
+
+void MemoryTierManager::submit_scout_task(ScoutScoreTask task) {
+    if (task.issued_at_us == 0) {
+        task.issued_at_us = now_us();
+    }
+    {
+        std::lock_guard<std::mutex> lock(prefetch_mutex_);
+        scout_task_queue_.push(std::move(task));
+    }
+    prefetch_cv_.notify_one();
+}
+
+std::optional<ScoutBlockIndex> MemoryTierManager::poll_scout_result(
+    const std::string& request_id, size_t layer_idx) {
+    std::lock_guard<std::mutex> lock(scout_cache_mutex_);
+    std::string key = request_id + ":" + std::to_string(layer_idx);
+    auto it = scout_index_cache_.find(key);
+    if (it == scout_index_cache_.end()) {
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+void MemoryTierManager::mark_scout_stale(const std::string& request_id, size_t layer_idx) {
+    std::lock_guard<std::mutex> lock(scout_cache_mutex_);
+    std::string key = request_id + ":" + std::to_string(layer_idx);
+    auto it = scout_index_cache_.find(key);
+    if (it != scout_index_cache_.end()) {
+        it->second.is_stale = true;
+    }
+}
+
+void MemoryTierManager::clear_scout_cache(const std::string& request_id) {
+    std::lock_guard<std::mutex> lock(scout_cache_mutex_);
+    if (request_id.empty()) {
+        scout_index_cache_.clear();
+        return;
+    }
+    std::string prefix = request_id + ":";
+    for (auto it = scout_index_cache_.begin(); it != scout_index_cache_.end(); ) {
+        if (it->first.rfind(prefix, 0) == 0) {
+            it = scout_index_cache_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+float MemoryTierManager::compute_scout_block_score(
+    int32_t block_id, size_t layer_idx, size_t num_kv_heads) const {
+    auto kv = kv_mgr_.lock();
+    if (!kv) {
+        return 0.0f;
+    }
+    KVBlock* blk = kv->get_block(block_id);
+    if (!blk || blk->tokens_occupied == 0) {
+        return 0.0f;
+    }
+
+    // Use TriAttention Pre-RoPE head-level metadata already resident in DRAM
+    if (!blk->tri_meta_.empty() && num_kv_heads > 0) {
+        float total_score = 0.0f;
+        size_t count = 0;
+        size_t occ = std::min<size_t>(blk->tokens_occupied, BLOCK_SIZE);
+        for (size_t h = 0; h < num_kv_heads; ++h) {
+            size_t meta_idx = layer_idx * num_kv_heads + h;
+            if (meta_idx >= blk->tri_meta_.size()) break;
+            const auto& meta = blk->tri_meta_[meta_idx];
+            for (size_t t = 0; t < occ; ++t) {
+                float norm = meta.token_norms[t];
+                float cos_val = QuantizationKernel::fp16_to_fp32(meta.center_cosines[t]);
+                total_score += norm * std::max(0.0f, cos_val);
+                ++count;
+            }
+        }
+        if (count > 0) {
+            return total_score / static_cast<float>(count);
+        }
+    }
+
+    // Fallback when TriAttention metadata is not populated: recency + occupancy
+    return static_cast<float>(blk->tokens_occupied);
+}
+
 void MemoryTierManager::prefetch_worker_loop() {
     while (!stop_prefetch_thread_.load()) {
         std::string target_tensor;
+        bool has_tensor = false;
+        ScoutScoreTask scout_task;
+        bool has_scout = false;
         {
             std::unique_lock<std::mutex> lock(prefetch_mutex_);
             prefetch_cv_.wait(lock, [this]() {
-                return !prefetch_queue_.empty() || stop_prefetch_thread_.load();
+                return !prefetch_queue_.empty() || !scout_task_queue_.empty() || stop_prefetch_thread_.load();
             });
 
             if (stop_prefetch_thread_.load()) break;
 
-            target_tensor = prefetch_queue_.front();
-            prefetch_queue_.pop();
+            // Priority 1: Weight tensor prefetch into Tier 0
+            if (!prefetch_queue_.empty()) {
+                target_tensor = std::move(prefetch_queue_.front());
+                prefetch_queue_.pop();
+                has_tensor = true;
+            } else if (!scout_task_queue_.empty()) {
+                // Priority 2: ScoutAttention CPU-side block pre-scoring
+                scout_task = std::move(scout_task_queue_.front());
+                scout_task_queue_.pop();
+                has_scout = true;
+            }
         }
 
-        // Perform background prefetch into Tier 0
-        activate_parameter(target_tensor);
+        if (has_tensor) {
+            activate_parameter(target_tensor);
+            continue;
+        }
+
+        if (has_scout) {
+            std::vector<std::pair<float, int32_t>> scored;
+            scored.reserve(scout_task.candidate_block_ids.size());
+            for (int32_t bid : scout_task.candidate_block_ids) {
+                float s = compute_scout_block_score(
+                    bid, scout_task.layer_idx, scout_task.num_kv_heads);
+                scored.emplace_back(s, bid);
+            }
+
+            std::stable_sort(scored.begin(), scored.end(),
+                [](const auto& a, const auto& b) { return a.first > b.first; });
+
+            size_t keep = scored.size();
+            if (scout_task.top_k_blocks > 0 && scout_task.top_k_blocks < keep) {
+                keep = scout_task.top_k_blocks;
+            }
+
+            ScoutBlockIndex result;
+            result.request_id = scout_task.request_id;
+            result.layer_idx = scout_task.layer_idx;
+            result.computed_at_us = now_us();
+            result.is_stale = false;
+            result.top_block_ids.reserve(keep);
+            for (size_t i = 0; i < keep; ++i) {
+                result.top_block_ids.push_back(scored[i].second);
+            }
+
+            std::lock_guard<std::mutex> cache_lock(scout_cache_mutex_);
+            std::string key = scout_task.request_id + ":" + std::to_string(scout_task.layer_idx);
+            scout_index_cache_[key] = std::move(result);
+        }
     }
 }
 
