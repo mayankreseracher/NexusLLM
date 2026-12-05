@@ -23,6 +23,23 @@
 
 using namespace nexus;
 
+// Keep the independent-reference test buildable with both the POSIX and MSVC C runtimes.
+static FILE* open_process_pipe(const char* command, const char* mode) {
+#ifdef _WIN32
+    return _popen(command, mode);
+#else
+    return popen(command, mode);
+#endif
+}
+
+static int close_process_pipe(FILE* pipe) {
+#ifdef _WIN32
+    return _pclose(pipe);
+#else
+    return pclose(pipe);
+#endif
+}
+
 static const std::string GGUF_PATH = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
 
 // Helper to read string from binary GGUF stream
@@ -138,7 +155,7 @@ void test_gate1_format_layout() {
     // Compute expected byte size: 90 * 2048 * 512 = 94,371,840 elements
     // In MXFP4: (94,371,840 / 32) * 17 = 2,949,120 blocks * 17 bytes = 50,135,040 bytes
     size_t expected_bytes = (90ULL * 2048ULL * 512ULL / 32ULL) * 17ULL;
-    std::cout << "    * Computed Tensor Byte Size: " << expected_bytes << " bytes (" 
+    std::cout << "    * Computed Tensor Byte Size: " << expected_bytes << " bytes ("
               << (expected_bytes / (1024.0 * 1024.0)) << " MiB)" << std::endl;
     assert(expected_bytes == 50135040ULL);
 
@@ -153,8 +170,8 @@ void test_gate1_format_layout() {
     uint64_t slice_start = full_tensor_offset;
     uint64_t slice_end = full_tensor_offset + slice_bytes;
 
-    std::cout << "    * Selected Slice Range: [" << slice_start << ", " << slice_end << ") (" 
-              << slice_bytes << " bytes = " << (slice_bytes / 1024.0) << " KiB, " 
+    std::cout << "    * Selected Slice Range: [" << slice_start << ", " << slice_end << ") ("
+              << slice_bytes << " bytes = " << (slice_bytes / 1024.0) << " KiB, "
               << slice_elements << " elements, " << slice_blocks << " blocks)" << std::endl;
     assert(slice_bytes >= 1024 && "Selected slice must be at least 1 KiB");
     assert(slice_end <= full_tensor_offset + expected_bytes && "Slice must be within tensor bounds");
@@ -198,8 +215,8 @@ void test_gate2_independent_reference() {
     // 2. Decode using C++ QuantizationKernel::dequantize_row_mxfp4
     std::vector<float> cpp_decoded(num_elements, 0.0f);
     QuantizationKernel::dequantize_row_mxfp4(
-        reinterpret_cast<const BlockMXFP4*>(raw_bytes.data()), 
-        cpp_decoded.data(), 
+        reinterpret_cast<const BlockMXFP4*>(raw_bytes.data()),
+        cpp_decoded.data(),
         num_elements
     );
 
@@ -219,12 +236,12 @@ void test_gate2_independent_reference() {
                          "import sys; "
                          "sys.stdout.buffer.write(dec.astype(np.float32).tobytes())\"";
 
-    FILE* pipe = popen(py_cmd.c_str(), "r");
+    FILE* pipe = open_process_pipe(py_cmd.c_str(), "r");
     assert(pipe != nullptr && "Failed to spawn Python gguf-py independent decoder");
 
     std::vector<float> py_decoded(num_elements, 0.0f);
     size_t bytes_read = fread(py_decoded.data(), sizeof(float), num_elements, pipe);
-    int pclose_res = pclose(pipe);
+    int pclose_res = close_process_pipe(pipe);
     assert(pclose_res == 0 && "Python independent decoder exited with error");
     assert(bytes_read == num_elements && "Failed to read full 2,048 floats from Python decoder");
 
@@ -255,7 +272,7 @@ void test_gate2_independent_reference() {
     }
 
     std::cout << "  - Independent Reference Comparison across " << num_elements << " real values:" << std::endl;
-    std::cout << "    * Exact Bit-Identical Matches: " << exact_matches << " / " << num_elements 
+    std::cout << "    * Exact Bit-Identical Matches: " << exact_matches << " / " << num_elements
               << " (" << (exact_matches * 100.0 / num_elements) << "%)" << std::endl;
     std::cout << "    * Max Absolute Error (MaxAE):  " << max_abs_err << std::endl;
     std::cout << "    * Max Relative Error (MaxRE):  " << max_rel_err << std::endl;
@@ -353,7 +370,7 @@ void test_gate3_boundary() {
         uint32_t d_bits;
         std::memcpy(&d_bits, &d, 4);
 
-        std::cout << "    * " << tc.label << " -> bits=0x" << std::hex << d_bits 
+        std::cout << "    * " << tc.label << " -> bits=0x" << std::hex << d_bits
                   << " (expected 0x" << tc.expected_bits << ")" << std::dec << std::endl;
         assert(d_bits == tc.expected_bits && "E8M0 exponent boundary bit pattern mismatch!");
     }
@@ -407,7 +424,7 @@ void test_gate4_unknown_type_dispatch() {
     NexusStatus status = loader.load_gguf(bad_gguf_path);
     std::cout << "    * Loader returned status: " << static_cast<int>(status) << std::endl;
 
-    assert(status == NexusStatus::ERROR_FORMAT_UNSUPPORTED && 
+    assert(status == NexusStatus::ERROR_FORMAT_UNSUPPORTED &&
            "Loader must return ERROR_FORMAT_UNSUPPORTED for unknown types instead of silently falling back to BF16!");
 
     std::cout << "[PASS] Gate 4: Unknown GGML types fail loudly with ERROR_FORMAT_UNSUPPORTED and log tensor name/type ID." << std::endl;
@@ -488,7 +505,7 @@ void test_gate5_sizing_and_non_multiple() {
     std::cout << "  - Attempting to load GGUF with non-multiple-of-32 MXFP4 tensor (33 elements)..." << std::endl;
     NexusStatus status = loader.load_gguf(non_mult_gguf_path);
     std::cout << "    * Loader returned status: " << static_cast<int>(status) << std::endl;
-    assert(status == NexusStatus::ERROR_FORMAT_UNSUPPORTED && 
+    assert(status == NexusStatus::ERROR_FORMAT_UNSUPPORTED &&
            "Loader must reject non-multiple-of-32 MXFP4 tensors with ERROR_FORMAT_UNSUPPORTED!");
 
     std::cout << "[PASS] Gate 5: Exact byte sizing verified for real tensor and non-multiple-of-32 rejected safely." << std::endl;
