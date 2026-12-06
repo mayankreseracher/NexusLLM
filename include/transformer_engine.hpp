@@ -7,6 +7,7 @@
 #include "transformer_ops.hpp"
 #include "model_loader.hpp"
 #include "unique_attn.hpp"
+#include "fast_mtp.hpp"
 #include <vector>
 #include <string>
 #include <memory>
@@ -185,6 +186,19 @@ public:
     UniqueSparseIndexer& get_unique_indexer() { return unique_indexer_; }
     const UniqueSparseIndexer& get_unique_indexer() const { return unique_indexer_; }
 
+    // FastMTP (Paper #9, arXiv:2509.18362) position-shared MTP weights
+    void set_fast_mtp_enabled(bool enabled, const FastMtpConfig& cfg = FastMtpConfig{}) {
+        fast_mtp_config_ = cfg;
+        fast_mtp_config_.enabled = enabled;
+    }
+    bool is_fast_mtp_enabled() const { return fast_mtp_config_.enabled; }
+    const FastMtpConfig& get_fast_mtp_config() const { return fast_mtp_config_; }
+    FastMtpDraftResult predict_fast_mtp_draft(
+        int32_t current_token,
+        size_t current_pos,
+        size_t num_draft_tokens
+    );
+
     void set_prefill_phase(bool is_prefill) { is_prefill_phase_ = is_prefill; }
     bool is_prefill_phase() const { return is_prefill_phase_; }
 
@@ -290,6 +304,15 @@ private:
     // UNIQUE Top-k Sparse Attention (Paper #8, arXiv:2605.27740)
     bool unique_sparse_enabled_ = false;
     UniqueSparseIndexer unique_indexer_;
+
+    // FastMTP (Paper #9, arXiv:2509.18362) position-shared MTP state & scratch
+    FastMtpConfig fast_mtp_config_;
+    std::vector<float> fast_mtp_h_curr_;
+    std::vector<float> fast_mtp_h_next_;
+    std::vector<float> fast_mtp_emb_;
+    std::vector<float> fast_mtp_norm_e_;
+    std::vector<float> fast_mtp_norm_h_;
+    std::vector<float> fast_mtp_concat_;
 
     // Batched target forward pass for tree verification
     SpeculativeVerifyResult forward_batched_tree_verify(

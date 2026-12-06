@@ -56,6 +56,7 @@ add_library(nexus_engine SHARED
     src/spec_attn.cpp
     src/louver.cpp
     src/unique_attn.cpp
+    src/fast_mtp.cpp
     src/paged_cache.cpp
     src/quantization.cpp
     src/moe_router.cpp
@@ -274,6 +275,13 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_unique_attn PRIVATE pthread)
 endif()
 
+# Paper #9: FastMTP (arXiv:2509.18362) position-shared MTP weights
+add_executable(test_fast_mtp tests/test_fast_mtp.cpp)
+target_link_libraries(test_fast_mtp PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_fast_mtp PRIVATE pthread)
+endif()
+
 if(APPLE)
     set_target_properties(nexus_bench PROPERTIES
         BUILD_RPATH "@loader_path"
@@ -377,6 +385,10 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_unique_attn PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_fast_mtp PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )

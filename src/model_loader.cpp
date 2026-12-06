@@ -98,29 +98,42 @@ void UniversalModelLoader::register_aliases(const std::string& name, DataType dt
         add_alias("norm.weight");
     }
 
-    // 4. MTP / Medusa heads (e.g. "mtp_head.0.weight", "mtp.0.weight", "mtp_head.weight", "blk.4.mtp_head.0.weight")
+    // 4. MTP / Medusa / FastMTP heads (e.g. "mtp_head.0.weight", "mtp.0.weight", "mtp_head.weight",
+    // "mtp.eh_proj.weight", "mtp.enorm.weight", "mtp.hnorm.weight", "mtp.shared_head.head.weight")
     if (name.rfind("mtp_head.", 0) == 0 || name.rfind("mtp.", 0) == 0 ||
         name.find(".mtp") != std::string::npos || name.rfind("mtp", 0) == 0) {
-        std::string idx_str = "0";
-        bool has_idx = false;
-        for (size_t i = 0; i < name.size(); ++i) {
-            if (std::isdigit(static_cast<unsigned char>(name[i]))) {
-                size_t j = i;
-                while (j < name.size() && std::isdigit(static_cast<unsigned char>(name[j]))) {
-                    ++j;
-                }
-                idx_str = name.substr(i, j - i);
-                has_idx = true;
-                break;
-            }
-        }
-        add_alias("mtp." + idx_str + ".weight");
-        add_alias("mtp_head." + idx_str + ".weight");
-        add_alias("mtp." + idx_str);
-        add_alias("mtp_head." + idx_str);
-        if (!has_idx) {
+        if (name.find("enorm") != std::string::npos) {
+            add_alias("mtp.enorm.weight");
+        } else if (name.find("hnorm") != std::string::npos) {
+            add_alias("mtp.hnorm.weight");
+        } else if (name.find("eh_proj") != std::string::npos) {
+            add_alias("mtp.eh_proj.weight");
+        } else if (name.find("shared_head.head") != std::string::npos) {
+            add_alias("mtp.shared_head.head.weight");
             add_alias("mtp.weight");
             add_alias("mtp_head.weight");
+        } else {
+            std::string idx_str = "0";
+            bool has_idx = false;
+            for (size_t i = 0; i < name.size(); ++i) {
+                if (std::isdigit(static_cast<unsigned char>(name[i]))) {
+                    size_t j = i;
+                    while (j < name.size() && std::isdigit(static_cast<unsigned char>(name[j]))) {
+                        ++j;
+                    }
+                    idx_str = name.substr(i, j - i);
+                    has_idx = true;
+                    break;
+                }
+            }
+            add_alias("mtp." + idx_str + ".weight");
+            add_alias("mtp_head." + idx_str + ".weight");
+            add_alias("mtp." + idx_str);
+            add_alias("mtp_head." + idx_str);
+            if (!has_idx) {
+                add_alias("mtp.weight");
+                add_alias("mtp_head.weight");
+            }
         }
     }
 

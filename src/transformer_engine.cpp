@@ -1077,14 +1077,137 @@ void TransformerEngine::run_draft_layer(size_t current_pos, size_t depth) {
     }
 }
 
+FastMtpDraftResult TransformerEngine::predict_fast_mtp_draft(
+    int32_t current_token,
+    size_t current_pos,
+    size_t num_draft_tokens) {
+    (void)current_pos;
+    FastMtpDraftResult out;
+    if (num_draft_tokens == 0) {
+        return out;
+    }
+
+    const void* default_head = default_lm_head_.empty() ? nullptr : default_lm_head_.data();
+    FastMtpSharedWeights shared = FastMtpEngine::resolve_shared_weights(
+        tier_mgr_.get(), default_head, fast_mtp_config_.fallback_to_lm_head);
+    if (!shared.shared_head) {
+        return out;
+    }
+
+    if (fast_mtp_h_curr_.size() != hidden_size_) fast_mtp_h_curr_.resize(hidden_size_);
+    if (fast_mtp_h_next_.size() != hidden_size_) fast_mtp_h_next_.resize(hidden_size_);
+    if (fast_mtp_emb_.size() != hidden_size_) fast_mtp_emb_.resize(hidden_size_);
+
+    // Start recursive drafting from the latest target hidden state (or normalized state if uninitialized)
+    std::memcpy(fast_mtp_h_curr_.data(), act_norm_.data(), hidden_size_ * sizeof(float));
+
+    void* emb_raw = tier_mgr_ ? tier_mgr_->activate_parameter("token_embd.weight") : nullptr;
+    if (!emb_raw && tier_mgr_) emb_raw = tier_mgr_->activate_parameter("token_embd");
+    TensorView* tv_emb = tier_mgr_ ? tier_mgr_->get_tensor_view("token_embd.weight") : nullptr;
+    if (!tv_emb && tier_mgr_) tv_emb = tier_mgr_->get_tensor_view("token_embd");
+    DataType dt_emb = tv_emb ? tv_emb->dtype : DataType::FP32;
+    const void* emb_table = emb_raw ? emb_raw : (default_embed_table_.empty() ? nullptr : default_embed_table_.data());
+
+    void* out_norm_raw = tier_mgr_ ? tier_mgr_->activate_parameter("output_norm") : nullptr;
+    if (!out_norm_raw && tier_mgr_) out_norm_raw = tier_mgr_->activate_parameter("output_norm.weight");
+    TensorView* tv_out_norm = tier_mgr_ ? tier_mgr_->get_tensor_view("output_norm") : nullptr;
+    if (!tv_out_norm && tier_mgr_) tv_out_norm = tier_mgr_->get_tensor_view("output_norm.weight");
+    const void* out_norm = out_norm_raw ? out_norm_raw : default_out_norm_.data();
+    DataType dt_out_norm = tv_out_norm ? tv_out_norm->dtype : DataType::FP32;
+
+    std::vector<float> mtp_norm_out(hidden_size_, 0.0f);
+    std::vector<float> mtp_logits(vocab_size_, 0.0f);
+
+    int32_t prev_tok = current_token;
+    float beta_pow = 1.0f;
+
+    for (size_t k = 0; k < num_draft_tokens; ++k) {
+        if (fast_mtp_config_.recursive_hidden_fusion && emb_table) {
+            size_t safe_tok = (prev_tok >= 0 && static_cast<size_t>(prev_tok) < vocab_size_)
+                ? static_cast<size_t>(prev_tok)
+                : 0;
+            FastMtpEngine::decode_embedding_row(
+                emb_table, dt_emb, safe_tok, hidden_size_, fast_mtp_emb_.data());
+
+            FastMtpEngine::fuse_hidden_and_embedding(
+                fast_mtp_h_curr_.data(),
+                fast_mtp_emb_.data(),
+                shared,
+                hidden_size_,
+                metadata_.rms_norm_eps,
+                backend_.get(),
+                fast_mtp_norm_e_,
+                fast_mtp_norm_h_,
+                fast_mtp_concat_,
+                fast_mtp_h_next_);
+
+            if (out_norm) {
+                if (backend_) {
+                    backend_->rmsnorm(
+                        fast_mtp_h_next_.data(), out_norm, dt_out_norm,
+                        mtp_norm_out.data(), hidden_size_, metadata_.rms_norm_eps);
+                } else {
+                    TransformerOps::rmsnorm(
+                        fast_mtp_h_next_.data(), out_norm, dt_out_norm,
+                        mtp_norm_out.data(), hidden_size_, metadata_.rms_norm_eps);
+                }
+            } else {
+                std::memcpy(mtp_norm_out.data(), fast_mtp_h_next_.data(), hidden_size_ * sizeof(float));
+            }
+            fast_mtp_h_curr_.swap(fast_mtp_h_next_);
+        } else {
+            std::memcpy(mtp_norm_out.data(), fast_mtp_h_curr_.data(), hidden_size_ * sizeof(float));
+        }
+
+        // Reuse the SAME position-shared MTP head weights for every step k
+        std::fill(mtp_logits.begin(), mtp_logits.end(), 0.0f);
+        if (backend_) {
+            backend_->gemv_dispatch(
+                shared.shared_head, shared.dt_shared_head,
+                mtp_norm_out.data(), mtp_logits.data(), vocab_size_, hidden_size_);
+        } else {
+            TransformerOps::matmul_vec_dispatch(
+                shared.shared_head, shared.dt_shared_head,
+                mtp_norm_out.data(), mtp_logits.data(), vocab_size_, hidden_size_);
+        }
+
+        float max_l = *std::max_element(mtp_logits.begin(), mtp_logits.end());
+        float sum_exp = 0.0f;
+        for (size_t v = 0; v < vocab_size_; ++v) {
+            sum_exp += std::exp(mtp_logits[v] - max_l);
+        }
+        int32_t pred = TransformerOps::sample_logits(mtp_logits.data(), vocab_size_, 0.0f);
+        float p_top1 = (sum_exp > 0.0f)
+            ? std::exp(mtp_logits[static_cast<size_t>(pred)] - max_l) / sum_exp
+            : 0.0f;
+        float weighted_conf = p_top1 * beta_pow;
+
+        if (fast_mtp_config_.min_step_confidence > 0.0f
+            && weighted_conf < fast_mtp_config_.min_step_confidence) {
+            break;
+        }
+
+        out.tokens.push_back(pred);
+        out.step_confidences.push_back(weighted_conf);
+        prev_tok = pred;
+        beta_pow *= fast_mtp_config_.decay_beta;
+    }
+
+    return out;
+}
+
 std::vector<int32_t> TransformerEngine::predict_mtp_draft(
     int32_t current_token,
     size_t current_pos,
     size_t num_draft_tokens) {
 
     // Step 3a: If esp_context_ == nullptr or !esp_mtp_enabled:
-    // run the EXISTING linear draft path unchanged. No diffs to it.
+    // Use FastMTP position-shared recursive drafting if enabled; otherwise vanilla per-position MTP.
     if (!esp_context_ || !esp_context_->esp_mtp_enabled) {
+        if (fast_mtp_config_.enabled) {
+            size_t depth = num_draft_tokens > 0 ? num_draft_tokens : fast_mtp_config_.num_draft_steps;
+            return predict_fast_mtp_draft(current_token, current_pos, depth).tokens;
+        }
         std::vector<int32_t> drafts;
         if (num_draft_tokens == 0) return drafts;
         drafts.reserve(num_draft_tokens);
