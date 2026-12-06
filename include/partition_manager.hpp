@@ -200,7 +200,7 @@ public:
                 continue;
             }
 
-            // 3. Otherwise ACTUALLY SCORE
+            // 3. Otherwise score page against query vector
             KVBlock* blk = kv_mgr.get_block(blk_id);
             float actual = 0.0f;
             if (blk && blk->k_centroid && blk->centroid_valid) {

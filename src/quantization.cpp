@@ -634,8 +634,7 @@ void QuantizationKernel::fused_gemv_q5_k(const BlockQ5_K* W_q5_k,
                 }
 
                 for (size_t vi = 0; vi < 32; vi += 4) {
-                    float32x4_t vw = vmlsq_f32(v_min, vld1q_f32(w_sb + vi), v_scale); // wait, want w*scale - min
-                    vw = vsubq_f32(vmulq_f32(vld1q_f32(w_sb + vi), v_scale), v_min);
+                    float32x4_t vw = vsubq_f32(vmulq_f32(vld1q_f32(w_sb + vi), v_scale), v_min);
                     float32x4_t vx = vld1q_f32(x_sb + vi);
                     v_acc = vfmaq_f32(v_acc, vw, vx);
                 }
