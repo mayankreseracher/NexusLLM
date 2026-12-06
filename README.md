@@ -12,16 +12,24 @@ The core research objective of NexusLLM is investigating **Dynamic Host RAM Para
 | :--- | :--- | :--- |
 | **Dynamic Memory Tiering** | **Operational** | Pinned Host RAM (`VirtualAlloc` on Win, `mmap`/THP on Linux, UMA zero-copy on macOS Apple Silicon). |
 | **Double-Buffered Overlap (Phase 4)**| **Operational** | Ping-pong layer slots with asynchronous background worker prefetching layer $l+1$ while layer $l$ computes. |
-| **Paged KV Cache Management** | **Operational** | Block allocator with on-demand allocation, reference counting, and Radix tree prefix caching. |
+| **Paged KV Cache Management** | **Operational** | Block allocator with on-demand allocation, RAII lease / reference counting, and Radix tree prefix caching. |
 | **Memory Partition & Bucketed LRU** | **Operational** | Multi-tenant memory partitions with `RequestBudget` (mandatory/buffering split) and 64-bucket recency decay ring LRU (`NUM_BUCKETS = 64`). |
 | **Head-Wise Paging** | **Operational** | Decoupled per-head page views (`HeadWisePage`) eliminating fragmentation across GQA ratios. |
-| **Sparse Attention Indexing (Spin)**| **Operational** | Dynamic coarse Key centroid evaluation (arXiv:2604.26837) with `SparsityPartition` & `SpinCentroidIndexer`, pruning 60% of cold blocks ahead of token attention. |
-| **Direct-Access Offloading (DAK)** | **Operational** | Hardware TMA async bulk copy from Host DRAM directly into SMEM (arXiv:2604.26074), bypassing HBM with warp specialization, PCIe congestion control & cluster multicast. |
-| **Transformer Forward Pass** | **Operational** | Complete mathematical execution: Token Embedding -> RMSNorm -> QKV GEMV -> RoPE -> PagedAttention Dot-Product & Softmax -> Wo -> RMSNorm -> SwiGLU FFN -> LM Head Logits -> Sampling. |
-| **Continuous Batching Scheduler**| **Operational** | Chunked prefill scheduling and iteration-level decode loop in C ABI and Python runtime. |
-| **Quantization & SIMD Kernels** | **Operational** | Fused quantized GEMV for GGUF Q4_0, Q8_0, Q5_K, Q6_K, FP16 via AVX2+FMA (x86_64) and ARM NEON (ARM64). |
-| **Model Formats (Phase 3)** | **Operational** | Zero-copy binary memory mapping of `.gguf` v2/v3 files directly into Host RAM with full metadata extraction. |
-| **Hardware Backends (Phase 5)** | **Operational & Extensible** | Multi-device abstraction: NVIDIA CUDA, Apple Silicon Metal (with [CuMetal](https://github.com/Lulzx/cuda-metal) translation layer), AMD ROCm/HIP, Intel Arc oneAPI/SYCL, CPU SIMD fallback. |
+| **Spin Sparse Attention (#1)** | **Operational** | Coarse Key centroid pruning (`SpinCentroidIndexer`, `arXiv:2604.26837`) with `SparsityPartition` & shadow predictive history. |
+| **Direct-Access Offloading DAK (#2)**| **Operational** | Hardware TMA async bulk copy from Host DRAM to SMEM (`DakOffloadPlanner`, `arXiv:2604.26074`), skipping HBM with congestion control. |
+| **TurboQuant 3-bit KV (#3)** | **Operational** | FWHT + 2-bit PolarQuant + 1-bit QJL Lemma 4 residual estimator (`TurboQuantConfig`, `arXiv:2504.19874`) in `KVBlock`. |
+| **SpecAttn Speculative Sparse (#4)** | **Operational** | Verification-guided sparse KV page selection for speculative drafting (`SpecAttnIndexer`, `arXiv:2602.07223`). |
+| **Louver Halfspace Search (#5)** | **Operational** | Subspace bounding-ball halfspace range search (`LouverIndexer`, `arXiv:2605.06763`) with exact verification and zero false negatives. |
+| **ScoutAttention Overlap (#6)** | **Operational** | CPU-side background layer-ahead KV block pre-scoring (`ScoutScoreTask`, `arXiv:2603.27138`) + 5 ms stale-index recall watchdog. |
+| **TriAttention Eviction (#7)** | **Operational** | Pre-RoPE trigonometric norm × center-cosine page scoring (`TriAttentionPageMetadata`, `arXiv:2604.04921`) safe under TurboQuant. |
+| **UNIQUE Top-k Sparse (#8)** | **Operational** | Training-free KV-page mean + std-dev offset scoring (`UniqueSparseIndexer`, `arXiv:2605.27740`) + sigmoid soft-masks. |
+| **FastMTP Position-Shared (#9)** | **Operational** | Single position-shared MTP head executed recursively via `eh_proj` / hidden+embedding fusion & $\beta^k$ decay (`FastMtpEngine`, `arXiv:2509.18362`). |
+| **ESP-MTP Candidate Tree (#10)** | **Operational** | Training-free Embedding-Space Probing mask-token injection, NATS-pruned candidate tree & batched verification (`EspCandidateTree`, `arXiv:2603.17942`). |
+| **Hybrid Attention + Gated DeltaNet**| **Operational** | Full transformer forward pass + Qwen3-Next Gated DeltaNet SSM recurrent state (`SsmLayer`, $O(1)$ snapshot/rollback). |
+| **Continuous Batching Scheduler**| **Operational** | Sarathi-Serve / Orca interleaved chunked prefill and iteration-level decode loop in C ABI and Python runtime. |
+| **Quantization & SIMD Kernels** | **Operational** | Fused GEMV for GGUF `Q4_0`, `Q8_0`, `Q5_K`, `Q6_K`, `MXFP4`, `FP16`, `INT4`, `FP8` via AVX2+FMA and ARM NEON. |
+| **Model Formats & Detokenizer** | **Operational** | Zero-copy binary mmap for `.gguf` v2/v3 & `.safetensors`, plus zero-copy `GgufDetokenizer`. |
+| **Hardware Backends (Phase 5)** | **Operational & Extensible** | Multi-device abstraction: NVIDIA CUDA, Apple Silicon Metal (with [CuMetal](https://github.com/Lulzx/cuda-metal)), AMD ROCm/HIP, Intel Arc oneAPI/SYCL, OpenCL, CPU SIMD. |
 | **Distributed PD Disaggregation** | **Single-Node Prototype** | Queue-level decoupling of prefill and decode phases; multi-node RDMA network transport on roadmap. |
 
 ---
@@ -129,34 +137,105 @@ NexusLLM features a modular hardware device abstraction (`INexusComputeBackend` 
 
 ---
 
+## Research Papers, Resources & Code Reference
+
+All 10 targeted sparse attention, KV compression, offloading, and multi-token prediction papers—plus foundational systems kernels—are implemented and test-verified in `nexus_engine`:
+
+| # | Paper / System | Resource Link | Key Mechanism in NexusLLM | Code Files & Primary Symbols | Verification Suite |
+| :- | :--- | :--- | :--- | :--- | :--- |
+| 1 | **Spin** | [arXiv:2604.26837](https://arxiv.org/abs/2604.26837) | Page-level Key centroids (`k_centroid`) + shadow predictive history prune 60% of cold KV pages before attention. | [partition_manager.hpp](include/partition_manager.hpp), [paged_cache.hpp](include/paged_cache.hpp), [transformer_ops.hpp](include/transformer_ops.hpp) (`SpinCentroidIndexer`, `SparsityPartition`) | [test_spin_indexer_bench.cpp](tests/test_spin_indexer_bench.cpp) |
+| 2 | **DAK** | [arXiv:2604.26074](https://arxiv.org/abs/2604.26074) | TMA async bulk offload from Host DRAM straight to SMEM skipping HBM, with warp specialization & congestion control. | [dak_offload.hpp](include/dak_offload.hpp), [dak_offload.cu](src/dak_offload.cu), [memory_tier.hpp](include/memory_tier.hpp) (`DakTmaDescriptor`, `DakOffloadPlanner`, `DakCongestionController`) | [test_dak_tma_offload.py](tests/test_dak_tma_offload.py) |
+| 3 | **TurboQuant** | [arXiv:2504.19874](https://arxiv.org/abs/2504.19874) | 3-bit KV cache quantization (FWHT rotation + 2-bit PolarQuant + 1-bit QJL Lemma 4 unbiased inner-product estimator). | [quantization.hpp](include/quantization.hpp), [quantization.cpp](src/quantization.cpp), [paged_cache.hpp](include/paged_cache.hpp) (`TurboQuantConfig`, `QuantizationKernel`) | [test_turboquant_step1.cpp](tests/test_turboquant_step1.cpp) .. [step4](tests/test_turboquant_step4.cpp) |
+| 4 | **SpecAttn** | [arXiv:2602.07223](https://arxiv.org/abs/2602.07223) | Verification-guided sparse KV indexing (`aggregate_page_attention_scores`, EMA page importance, sink+recent preservation). | [spec_attn.hpp](include/spec_attn.hpp), [spec_attn.cpp](src/spec_attn.cpp) (`SpecAttnIndexer`, `SpecAttnConfig`) | [test_spec_attn.cpp](tests/test_spec_attn.cpp) |
+| 5 | **Louver** | [arXiv:2605.06763](https://arxiv.org/abs/2605.06763) | Subspace bounding-ball (`(c_{p,s}, R_{p,s})`) halfspace range search $\langle q,k\rangle \ge \tau$ with exact verification & zero false negatives. | [louver.hpp](include/louver.hpp), [louver.cpp](src/louver.cpp) (`LouverIndexer`, `LouverConfig`, `LouverPageBall`) | [test_louver.cpp](tests/test_louver.cpp) |
+| 6 | **ScoutAttention** | [arXiv:2603.27138](https://arxiv.org/abs/2603.27138) | Background CPU worker thread scores HBM-resident KV blocks one layer ahead of GPU attention + 5 ms stale recall watchdog. | [memory_tier.hpp](include/memory_tier.hpp), [memory_tier.cpp](src/memory_tier.cpp), [disaggregated_pipeline.hpp](include/disaggregated_pipeline.hpp) (`ScoutScoreTask`, `trigger_scout_recall_if_stale`) | [test_scout_attention.cpp](tests/test_scout_attention.cpp) |
+| 7 | **TriAttention** | [arXiv:2604.04921](https://arxiv.org/abs/2604.04921) | Pre-RoPE key norm × center-cosine trigonometric scoring captured before quantization for accurate KV eviction under TurboQuant. | [paged_cache.hpp](include/paged_cache.hpp), [partition_manager.hpp](include/partition_manager.hpp), [transformer_engine.cpp](src/transformer_engine.cpp) (`TriAttentionPageMetadata`, `PreRopeCentroidAccumulator`) | [test_triattention_variance.cpp](tests/test_triattention_variance.cpp) |
+| 8 | **UNIQUE** | [arXiv:2605.27740](https://arxiv.org/abs/2605.27740) | Training-free top-$k$ sparse page scoring via $(\langle q,\mu_p\rangle + \alpha\|q\odot\sigma_p\|_2)/\sqrt{d}$ + sigmoid soft-mask boundary. | [unique_attn.hpp](include/unique_attn.hpp), [unique_attn.cpp](src/unique_attn.cpp), [transformer_engine.cpp](src/transformer_engine.cpp) (`UniqueSparseIndexer`, `UniqueConfig`) | [test_unique_attn.cpp](tests/test_unique_attn.cpp) |
+| 9 | **FastMTP** | [arXiv:2509.18362](https://arxiv.org/abs/2509.18362) | Single position-shared MTP head executed recursively (`enorm`/`hnorm`/`eh_proj` fusion, $\beta^k$ decay weighting & verifier head sharing). | [fast_mtp.hpp](include/fast_mtp.hpp), [fast_mtp.cpp](src/fast_mtp.cpp), [model_loader.cpp](src/model_loader.cpp) (`FastMtpEngine`, `FastMtpConfig`, `predict_fast_mtp_draft`) | [test_fast_mtp.cpp](tests/test_fast_mtp.cpp) |
+| 10 | **ESP-MTP** | [arXiv:2603.17942](https://arxiv.org/abs/2603.17942) | Training-free Embedding-Space Probing mask-token synthesis, NATS-pruned candidate tree & batched KV-rollback verification. | [disaggregated_pipeline.hpp](include/disaggregated_pipeline.hpp), [transformer_engine.cpp](src/transformer_engine.cpp) (`EspCandidateTree`, `forward_batched_tree_verify`) | [test_esp_mtp_mask.cpp](tests/test_esp_mtp_mask.cpp), [tree](tests/test_esp_mtp_tree.cpp), [verify](tests/test_esp_mtp_verify.cpp) |
+| — | **FlashAttention & PagedAttention** | [arXiv:2205.14135](https://arxiv.org/abs/2205.14135) / [arXiv:2309.06180](https://arxiv.org/abs/2309.06180) | CPU tiled online softmax attention over physical KV blocks with $O(1)$ scratch workspace. | [transformer_ops.hpp](include/transformer_ops.hpp) (`TransformerOps::paged_attention_decode`) | [test_forward_pass_orchestration.py](tests/test_forward_pass_orchestration.py) |
+| — | **Sarathi-Serve & Medusa / EAGLE-2** | [arXiv:2308.16369](https://arxiv.org/abs/2308.16369) / [arXiv:2401.10774](https://arxiv.org/abs/2401.10774) / [arXiv:2402.12567](https://arxiv.org/abs/2402.12567) | Interleaved decode + chunked prefill scheduler and speculative draft verification loop. | [nexus_engine.cpp](src/nexus_engine.cpp), [transformer_engine.cpp](src/transformer_engine.cpp) | [test_continuous_batch.py](tests/test_continuous_batch.py) |
+| — | **KV Leak Prevention & CuMetal** | [arXiv:2506.09713](https://arxiv.org/abs/2506.09713) / [Lulzx/cuda-metal](https://github.com/Lulzx/cuda-metal) | RAII move-only `BlockLease` guards, post-order Radix release & Apple Silicon CUDA-to-Metal translation bridge. | [paged_cache.hpp](include/paged_cache.hpp), [nexus_backend.cpp](src/nexus_backend.cpp) | [test_prefix_cache.py](tests/test_prefix_cache.py), [test_hardware_backends.py](tests/test_hardware_backends.py) |
+
+### C++ Paper Feature Usage Examples
+
+```cpp
+#include "transformer_engine.hpp"
+#include "spec_attn.hpp"
+#include "louver.hpp"
+
+// 1. Enable ScoutAttention (#6, layer-ahead CPU pre-scoring)
+engine.set_scout_attention_enabled(true, /*top_k_blocks=*/4);
+
+// 2. Enable UNIQUE (#8, training-free top-k sparse attention with mean + alpha*std)
+engine.set_unique_sparse_enabled(true, /*top_k_blocks=*/8, /*std_offset_alpha=*/1.0f);
+
+// 3. Enable FastMTP (#9, single position-shared MTP head recursive drafting)
+nexus::FastMtpConfig fast_cfg;
+fast_cfg.num_draft_steps = 4;
+fast_cfg.decay_beta = 0.6f;
+engine.set_fast_mtp_enabled(true, fast_cfg);
+auto drafts = engine.predict_mtp_draft(current_token, position, 4);
+auto verify = engine.forward_speculative_verify(current_token, position, drafts, block_table, 0.0f);
+
+// 4. SpecAttn (#4, verification-guided draft page pruning)
+nexus::SpecAttnIndexer spec_indexer;
+auto page_scores = nexus::SpecAttnIndexer::aggregate_page_attention_scores(attn_weights, n_q, seq_len, block_table.size());
+spec_indexer.record_verification_attention(layer_idx, kv_head_idx, block_table, page_scores, /*ema_alpha=*/0.5f);
+auto draft_part = spec_indexer.select_draft_pages(layer_idx, kv_head_idx, block_table);
+
+// 5. Louver (#5, halfspace range search <q, k> >= tau with zero false negatives)
+nexus::LouverIndexer louver(nexus::LouverConfig{/*num_subspaces=*/4, /*threshold_tau=*/1.5f, /*verify_exact_keys=*/true});
+louver.index_blocks(layer_idx, kv_head_idx, block_table, *kv_mgr, head_dim);
+auto range_part = louver.range_search_halfspace(q_vec, head_dim, 1.5f, block_table, *kv_mgr, layer_idx, kv_head_idx, /*recent=*/1);
+```
+
+---
+
 ## Directory Structure
 
 ```
 nexus_engine/
 ├── include/
-│   ├── nexus_common.hpp           # Platform detection, aligned types, hardware profiles
-│   ├── nexus_backend.hpp          # Hardware compute backends (CUDA, Metal, ROCm, SYCL, CPU)
-│   ├── memory_tier.hpp            # Tier 0 (Active) vs Tier 1 (Host RAM) tier-split mapping manager
+│   ├── dak_offload.hpp            # DAK TMA descriptors, roofline planner & congestion control
+│   ├── detokenizer.hpp            # Zero-copy GGUF vocabulary & byte-fallback detokenizer
+│   ├── disaggregated_pipeline.hpp # PD disaggregation, ESP-MTP candidate tree & Scout recall
+│   ├── fast_mtp.hpp               # FastMTP position-shared MTP weights & eh_proj fusion
+│   ├── forward_pass.hpp           # Transformer forward-pass orchestration declarations
+│   ├── louver.hpp                 # Louver halfspace range-search bounding-ball sparse indexer
+│   ├── memory_tier.hpp            # Tier 0/Tier 1 manager + ScoutAttention CPU pre-scoring queue
 │   ├── model_loader.hpp           # SafeTensors, GGUF v2/v3 zero-copy mmap parsers
-│   ├── paged_cache.hpp            # PagedAttention KV pool & Radix prefix tree (Two-Level metadata)
-│   ├── partition_manager.hpp      # Memory partitions, Head-Wise page views, Bucketed LRU cache ring
-│   ├── quantization.hpp           # SIMD dequantization & fused GEMV kernels (Q4_0, Q8_0, Q5_K, Q6_K)
 │   ├── moe_router.hpp             # Dynamic MoE expert streaming & top-k routing
-│   ├── transformer_ops.hpp        # RMSNorm, RoPE, Spin sparse attention indexing, SwiGLU, Softmax, GEMV
-│   ├── transformer_engine.hpp     # Full transformer forward pass pipeline with async prefetch
-│   ├── disaggregated_pipeline.hpp # Prefill-Decode disaggregation control plane
-│   └── nexus_abi.h                # Clean C ABI exports
+│   ├── nexus_abi.h                # Clean C ABI exports
+│   ├── nexus_backend.hpp          # Hardware compute backends (CUDA, Metal, ROCm, SYCL, CPU)
+│   ├── nexus_common.hpp           # Platform detection, aligned types, hardware profiles
+│   ├── paged_cache.hpp            # PagedAttention KV pool, Radix prefix tree & TriAttention/TurboQuant metadata
+│   ├── partition_manager.hpp      # Spin centroid indexer, Head-Wise page views & Bucketed LRU ring
+│   ├── quantization.hpp           # SIMD dequant/GEMV (Q4_0/Q8_0/Q5_K/Q6_K/MXFP4) & TurboQuant 3-bit kernels
+│   ├── spec_attn.hpp              # SpecAttn verification-guided sparse draft indexer
+│   ├── ssm_gdn.hpp                # Gated DeltaNet SSM recurrent layer & O(1) snapshot/restore
+│   ├── transformer_engine.hpp     # Full transformer forward, MTP tree/FastMTP & sparse attention integrations
+│   ├── transformer_ops.hpp        # RMSNorm, RoPE, PagedAttention, SwiGLU, Softmax, GEMV
+│   └── unique_attn.hpp            # UNIQUE training-free top-k sparse page indexer (mean + std offset)
 ├── src/
-│   ├── memory_tier.cpp            # UMA zero-copy, Linux THP mmap, and VirtualAlloc
-│   ├── nexus_backend.cpp          # Backend implementations & dynamic device registry
+│   ├── dak_offload.cu             # Hardware TMA offload planner & async bulk transfer bridge
+│   ├── detokenizer.cpp            # GGUF token table lookup & byte decoding
+│   ├── fast_mtp.cpp               # FastMTP shared weight resolution & decay loss helpers
+│   ├── forward_pass.cpp           # Continuous & interleaved forward-pass execution
+│   ├── louver.cpp                 # Louver bounding-ball construction & halfspace verification
+│   ├── main_bench.cpp             # Standalone C++ benchmark binary
+│   ├── memory_tier.cpp            # UMA zero-copy, Linux THP mmap, VirtualAlloc & Scout worker loop
 │   ├── model_loader.cpp           # SafeTensors & GGUF zero-copy memory-mapped loader
-│   ├── paged_cache.cpp            # Radix prefix tree matching & block allocator
-│   ├── quantization.cpp           # Vectorized ARM NEON & AVX2/FMA fused GEMV
-│   ├── moe_router.cpp             # Top-k expert streaming & softmax routing
-│   ├── transformer_engine.cpp     # End-to-end forward pass execution & token sampling
-│   ├── nexus_engine.cpp           # Continuous micro-batch forward loop
+│   ├── moe_router.cpp             # Top-k expert streaming & shared-expert gating
 │   ├── nexus_abi.cpp              # C ABI implementations
-│   └── main_bench.cpp             # Standalone C++ benchmark binary
+│   ├── nexus_backend.cpp          # Backend implementations & dynamic device registry
+│   ├── nexus_engine.cpp           # DisaggregatedControlPlane & Scout stale-index recall
+│   ├── paged_cache.cpp            # Radix prefix tree matching, rollback & block allocator
+│   ├── quantization.cpp           # Vectorized NEON/AVX2 GEMV, MXFP4 & TurboQuant FWHT/QJL kernels
+│   ├── spec_attn.cpp              # Verification softmax aggregation & draft page selection
+│   ├── ssm_gdn.cpp                # Gated DeltaNet SSM state update kernels
+│   ├── transformer_engine.cpp     # End-to-end forward pass, TurboQuant/UNIQUE/Scout/MTP execution
+│   └── unique_attn.cpp            # UNIQUE page mean/std indexing & soft-mask computation
 ├── python/
 │   └── nexus_llm/
 │       ├── __init__.py
@@ -174,7 +253,7 @@ nexus_engine/
 │   │   └── src/lib.rs
 │   └── csharp/                    # C# .NET P/Invoke client
 │       └── NexusInfer.cs
-├── tests/                         # Full automated test suite
+├── tests/                         # Full C++ (22 suites) and Python (9 suites) automated tests
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                 # Multi-platform CI (macOS, Ubuntu, Windows)
