@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <memory>
 #include <sstream>
+#include <cstdlib>
 
 using namespace nexus;
 
@@ -40,7 +41,9 @@ static int close_process_pipe(FILE* pipe) {
 #endif
 }
 
-static const std::string GGUF_PATH = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
+static const std::string GGUF_PATH = std::getenv("NEXUS_MODEL_PATH")
+    ? std::getenv("NEXUS_MODEL_PATH")
+    : "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
 
 // Helper to read string from binary GGUF stream
 static std::string read_gguf_str(std::ifstream& f) {

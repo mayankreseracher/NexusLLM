@@ -1,7 +1,7 @@
 {
   "git_commit": "7e7f11a7ff1ad0107d522efeccd8ebc86872970a",
   "model_filename": "Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf",
-  "model_path": "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf",
+  "model_path": "models/Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf",
   "model_byte_size": 8639429120,
   "model_sha256_prefix16": "76c134858856cb51",
   "prompt_name": "P5-kernel",

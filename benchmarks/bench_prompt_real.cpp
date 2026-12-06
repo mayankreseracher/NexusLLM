@@ -19,6 +19,7 @@
 #include <cassert>
 #include <cstring>
 #include <algorithm>
+#include <cstdlib>
 #include <numeric>
 #include <chrono>
 #include <filesystem>
@@ -776,7 +777,8 @@ static bool parse_run_json_for_compare(const std::string& json_path,
 int main(int argc, char* argv[]) {
     std::string prompt_name = "P5-kernel";
     std::string prompts_path = "benchmarks/reference/prompts.json";
-    std::string model_path = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
+    const char* env_model = std::getenv("NEXUS_MODEL_PATH");
+    std::string model_path = env_model ? env_model : "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
     std::string output_dir = "benchmarks/results";
     std::string git_commit = "7e7f11a7ff1ad0107d522efeccd8ebc86872970a";
     std::string detokenize_json_path;

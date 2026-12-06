@@ -1,6 +1,7 @@
+import os
 import gguf
 
-model_path = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf"
+model_path = os.environ.get("NEXUS_MODEL_PATH", "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf")
 reader = gguf.GGUFReader(model_path)
 
 for t in reader.tensors:

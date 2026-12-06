@@ -13,7 +13,7 @@ import gguf
 def parse_args():
     parser = argparse.ArgumentParser(description="Generate SSM Gold Reference Data")
     parser.add_argument("--model", type=str, 
-                        default="../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf",
+                        default=os.environ.get("NEXUS_MODEL_PATH", "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf"),
                         help="Path to GGUF model")
     parser.add_argument("--out-dir", type=str, default="build",
                         help="Output directory for .npy gold files")

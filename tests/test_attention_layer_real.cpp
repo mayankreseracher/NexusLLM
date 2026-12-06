@@ -13,6 +13,7 @@
 #include <cassert>
 #include <cstring>
 #include <algorithm>
+#include <cstdlib>
 
 using namespace nexus;
 
@@ -42,7 +43,8 @@ int main() {
     std::cout << " Phase 6 Stage B: Real-Weight Attention Layer Forward & Gate Audit\n";
     std::cout << "=================================================================\n";
 
-    const std::string model_path = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
+    const char* env_model = std::getenv("NEXUS_MODEL_PATH");
+    const std::string model_path = env_model ? env_model : "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
 
     // -------------------------------------------------------------------------
     // Gate 1: Tensor Census Verification

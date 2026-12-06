@@ -10,6 +10,7 @@
 #include <sstream>
 #include <vector>
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cassert>
 #include <cstring>
@@ -59,7 +60,8 @@ int main() {
     std::cout << " Conventions: docs/stage_c_conventions.md\n";
     std::cout << "=================================================================\n";
 
-    const std::string model_path = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
+    const char* env_model = std::getenv("NEXUS_MODEL_PATH");
+    const std::string model_path = env_model ? env_model : "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
 
     auto tier_mgr = std::make_shared<MemoryTierManager>(2048, 16384);
     UniversalModelLoader loader(tier_mgr);

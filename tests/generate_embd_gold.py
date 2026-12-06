@@ -3,7 +3,7 @@ import gguf
 import gguf.quants as quants
 import numpy as np
 
-model_path = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf"
+model_path = os.environ.get("NEXUS_MODEL_PATH", "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf")
 reader = gguf.GGUFReader(model_path)
 
 t_embd = [t for t in reader.tensors if t.name == "token_embd.weight"][0]

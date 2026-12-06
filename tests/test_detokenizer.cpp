@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -98,7 +99,8 @@ void run_synthetic_unit_tests() {
 } // namespace
 
 int main(int argc, char* argv[]) {
-    std::string model_path = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
+    const char* env_model = std::getenv("NEXUS_MODEL_PATH");
+    std::string model_path = env_model ? env_model : "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
     std::string run1_json_path = "benchmarks/results/P5-kernel-C0-run1.json";
 
     for (int i = 1; i < argc; ++i) {

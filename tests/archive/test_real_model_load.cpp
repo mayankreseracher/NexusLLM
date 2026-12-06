@@ -2,13 +2,15 @@
 #include "transformer_engine.hpp"
 #include <iostream>
 #include <iomanip>
+#include <cstdlib>
 
 int main() {
     std::cout << "=================================================================" << std::endl;
     std::cout << " Stage 0: Real-Model Loading Feasibility Test" << std::endl;
     std::cout << "=================================================================" << std::endl;
 
-    std::string model_path = "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
+    const char* env_model = std::getenv("NEXUS_MODEL_PATH");
+    std::string model_path = env_model ? env_model : "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf";
     
     // Allocate 512MB working tier manager (mmap handles model storage)
     auto tier_mgr = std::make_shared<nexus::MemoryTierManager>(512ULL * 1024 * 1024, 0);

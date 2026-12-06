@@ -306,7 +306,7 @@ def main():
     parser.add_argument("--ref-dir", default="benchmarks/reference", help="Reference artifacts directory")
     parser.add_argument("--results-dir", default="benchmarks/results", help="Engine results directory")
     parser.add_argument("--out-dir", default="benchmarks/results", help="Output directory for .code artifacts")
-    parser.add_argument("--gguf-path", default="../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf", help="Path to GGUF model")
+    parser.add_argument("--gguf-path", default=os.environ.get("NEXUS_MODEL_PATH", "../Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf"), help="Path to GGUF model")
     parser.add_argument("--check-ref-only", action="store_true", help="Audit reference directory only")
     args = parser.parse_args()
 
