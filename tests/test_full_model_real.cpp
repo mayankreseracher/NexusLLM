@@ -385,7 +385,7 @@ static void forward_single_token(int32_t token_id, size_t pos,
 
 int main() {
     std::cout << "=================================================================\n";
-    std::cout << " Phase 6 Stage E (Session 1): Full 40-Layer Forward Assembly\n";
+    std::cout << " Phase 6 Stage E: Full 40-Layer Forward Assembly\n";
     std::cout << " Model: Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf\n";
     std::cout << " Engine Mode: Plain Path (TurboQuant OFF, Spin OFF, ESP-MTP OFF)\n";
     std::cout << " KV Geometry: Real Geometry (L_kv=10, H_kv=2, d=256, FP16-equivalent)\n";
@@ -740,7 +740,7 @@ int main() {
     std::cout << "[PASS] Gate 5: Memory footprint reconciled against Stage 0b projection table.\n\n";
 
     std::cout << "=================================================================\n";
-    std::cout << " Phase 6 Stage E (Session 1): ALL 5 GATES CERTIFIED PASSED!\n";
+    std::cout << " Phase 6 Stage E: ALL 5 GATES CERTIFIED PASSED!\n";
     std::cout << "=================================================================\n";
     return 0;
 }

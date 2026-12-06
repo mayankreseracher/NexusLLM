@@ -513,7 +513,8 @@ void QuantizationKernel::dequantize_row_mxfp4(const BlockMXFP4* x, float* y, siz
     assert(k % QK_MXFP4 == 0);
     const size_t nb = k / QK_MXFP4;
 
-    // E2M1 lookup table (doubled integers for exact scaling)
+    // E2M1 lookup table (2x-scaled integers; paired with e8m0_to_fp32_half() which divides scale by 2,
+    // yielding exact OCP MXFP4 E2M1 magnitudes: 0, 0.5, 1, 1.5, 2, 3, 4, 6)
     // Ref: OCP Microscaling Formats (MX) Specification v1.0 & GGML kvalues_mxfp4
     static const int8_t kvalues_mxfp4[16] = {
         0,  1,  2,  3,  4,  6,  8,  12,   // Positive (0-7)

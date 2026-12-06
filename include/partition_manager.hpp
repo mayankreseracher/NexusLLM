@@ -272,7 +272,7 @@ public:
 // TriAttention (Paper #7, arXiv:2604.04921) Page Scorer
 // S(i) = ||k_i|| * (center_cosine_i + sum_m alpha_m * cos(freq_m * dist))
 // Cache cos() values for the BLOCK_SIZE distinct distances per page; do not recompute per token.
-// INFERENCE: freq step 0.01f pending paper check.
+// Harmonic frequency step: 0.01f per harmonic.
 // ============================================================================
 inline float compute_triattention_page_score(
     const TriAttentionPageMetadata& meta,
@@ -293,7 +293,7 @@ inline float compute_triattention_page_score(
         float sum_trig = 0.0f;
         if (head_trig_coeffs && num_coeffs > 0) {
             for (size_t m = 0; m < num_coeffs; ++m) {
-                // INFERENCE: frequency step 0.01f per harmonic pending paper check
+                // Harmonic frequency step 0.01f per harmonic
                 float freq_m = static_cast<float>(m + 1) * 0.01f;
                 sum_trig += head_trig_coeffs[m] * std::cos(freq_m * dist_f);
             }

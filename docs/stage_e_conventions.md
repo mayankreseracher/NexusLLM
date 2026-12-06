@@ -4,7 +4,7 @@
 **Base Architecture**: `qwen35moe` (`qwen3_next` in Hugging Face Transformers)  
 **Total Checkpoint Tensors**: 733 tensors  
 **Date**: November 17, 2026  
-**Status**: Stage E Session 1 Report Only (Norm & Residual Wiring Audit)  
+**Status**: Stage E Norm & Residual Wiring Audit  
 **Acceptance Gate**: STOP for maintainer review before assembly (E1)
 
 ---
@@ -15,7 +15,7 @@
 1. **Contradiction A: `ffn_norm` vs `post_attention_norm`**:
    * In classic LLaMA-style GGUF models, the pre-FFN norm is named `ffn_norm.weight`.
    * In modern Qwen models (including `Qwen3.6` / `qwen35moe`), the pre-FFN norm is named `blk.N.post_attention_norm.weight`.
-   * **Verification**: In `Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf`, there is **NO** `ffn_norm.weight` tensor in any layer. Stage C Session 1's mention of `ffn_norm` was purely a conceptual shorthand for the pre-FFN norm. The authoritative tensor in the file is `blk.N.post_attention_norm.weight` (`[2048]`, `F32`).
+   * **Verification**: In `Qwen3.6-14B-A3B-FableVibes-MXFP4_MOE.1.gguf`, there is **NO** `ffn_norm.weight` tensor in any layer. Stage C's earlier mention of `ffn_norm` was purely a conceptual shorthand for the pre-FFN norm. The authoritative tensor in the file is `blk.N.post_attention_norm.weight` (`[2048]`, `F32`).
 2. **Contradiction B: 7 Attention Tensors per Layer vs Census**:
    * Stage B evaluated the 7 tensors of the attention mixer: `attn_norm.weight` (1) + `attn_q.weight` (2) + `attn_k.weight` (3) + `attn_v.weight` (4) + `attn_output.weight` (5) + `attn_q_norm.weight` (6) + `attn_k_norm.weight` (7).
    * Together with `post_attention_norm.weight` (1) and the 8 MoE tensors (`ffn_*`), an attention block contains $7 + 1 + 8 = \mathbf{16\text{ tensors}}$.
@@ -340,4 +340,4 @@ $$\mathcal{S}_{\text{attn}} = \{3, 7, 11, 15, 19, 23, 27, 31, 35, 39\}$$
 * Phase 6 Stage B: `phase6-stageB-certified`
 * Phase 6 Stage C: `phase6-stageC-certified`
 * Phase 6 Stage D: `phase6-stageD-certified`
-* Phase 6 Stage E (Session 1): **ALL 5 GATES CERTIFIED PASSED** (Ready for commit & tag)
+* Phase 6 Stage E: **ALL 5 GATES CERTIFIED PASSED**

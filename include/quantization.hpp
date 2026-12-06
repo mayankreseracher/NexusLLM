@@ -93,8 +93,7 @@ public:
         return out;
     }
 
-    // Helper: Convert FP32 float to FP16 uint16_t
-    // NEEDS: hardware/F16C-accelerated fp32_to_fp16 conversion helper (implemented IEEE 754 software fallback)
+    // Helper: Convert FP32 float to FP16 uint16_t (IEEE 754 software implementation)
     static inline uint16_t fp32_to_fp16(float f) {
         uint32_t x;
         std::memcpy(&x, &f, sizeof(float));

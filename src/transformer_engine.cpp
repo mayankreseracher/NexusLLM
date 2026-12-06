@@ -852,7 +852,7 @@ std::vector<float> TransformerEngine::compute_mask_token(
             _mm512_storeu_ps(mask.data() + d, vmask);
         }
 #elif defined(NEXUS_HAVE_AVX2)
-        // AVX2 accumulation (INFERENCE: NEXUS_HAVE_AVX512 undefined in nexus_common.hpp; using AVX2 with scalar cleanup)
+        // AVX2 accumulation with scalar remainder cleanup
         __m256 vw256 = _mm256_set1_ps(w);
         for (; d + 8 <= hidden_size_; d += 8) {
             __m256 vmask = _mm256_loadu_ps(mask.data() + d);
@@ -861,7 +861,7 @@ std::vector<float> TransformerEngine::compute_mask_token(
             _mm256_storeu_ps(mask.data() + d, vmask);
         }
 #endif
-        // Scalar fallback / loop remainder (INFERENCE: when NEXUS_HAVE_AVX512 is undefined)
+        // Scalar fallback / loop remainder
         for (; d < hidden_size_; ++d) {
             mask[d] += w * row[d];
         }

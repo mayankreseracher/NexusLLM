@@ -422,7 +422,7 @@ int main() {
 
     // Live capture mode notice per spec
     std::cout << "\n[Live-Capture Mode Check]:\n";
-    std::cout << "NEEDS: <real-model variance verdict deferred to benchmark session>\n";
+    std::cout << "Live-capture variance verdict deferred to full-model benchmark.\n";
 
     // 2. Capture Overhead Benchmark
     run_gate2_capture_overhead();
