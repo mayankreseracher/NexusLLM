@@ -316,12 +316,17 @@ inline float compute_triattention_page_score(
 // Eviction policy selector for BucketedLRUCache
 enum class EvictionPolicy {
     LRU = 0,
-    TRIATTENTION = 1
+    TRIATTENTION = 1,
+    // H2O Heavy-Hitter Oracle (manifest paper id 3, arXiv:2306.14048):
+    // retain pages with the highest cumulative attention score; evict lowest first.
+    // Opt-in only — default policy remains LRU, so behavior is unchanged until enabled.
+    HEAVY_HITTER = 2
 };
 
 // ============================================================================
 // Issue 2: Spin 64-Bucket Recency Ring LRU
 // True temporal decay with O(1) access updates, pinning support, and O(64) bounded victim scan
+// (LRU/TriAttention policies; HEAVY_HITTER scans all tracked blocks for the global minimum)
 // Extended with TriAttention (arXiv:2604.04921) Intrinsic Score Eviction Hook
 // ============================================================================
 class BucketedLRUCache {
@@ -353,6 +358,35 @@ public:
     void update_intrinsic_score(int32_t block_id, float score) {
         std::lock_guard<std::mutex> lock(mutex_);
         intrinsic_scores_[block_id] = {score, current_tick_};
+    }
+
+    // H2O (arXiv:2306.14048) heavy-hitter tracking: accumulate attention score
+    // per block over the generation. Unlike intrinsic scores these never decay;
+    // a page attended to heavily at any point stays a heavy hitter.
+    // Recording while heavy-hitter eviction is disabled is harmless (scores are
+    // simply unused until EvictionPolicy::HEAVY_HITTER is selected).
+    void record_attention_score(int32_t block_id, float attention_score) {
+        if (!std::isfinite(attention_score) || attention_score <= 0.0f) {
+            return;
+        }
+        std::lock_guard<std::mutex> lock(mutex_);
+        heavy_hitter_scores_[block_id] += static_cast<double>(attention_score);
+    }
+
+    double heavy_hitter_score(int32_t block_id) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = heavy_hitter_scores_.find(block_id);
+        return (it == heavy_hitter_scores_.end()) ? 0.0 : it->second;
+    }
+
+    void set_heavy_hitter_enabled(bool enable) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        eviction_policy_ = enable ? EvictionPolicy::HEAVY_HITTER : EvictionPolicy::LRU;
+    }
+
+    bool is_heavy_hitter_enabled() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return eviction_policy_ == EvictionPolicy::HEAVY_HITTER;
     }
 
     float intrinsic_score(int32_t block_id) const {
@@ -416,6 +450,7 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         pinned_.erase(block_id);
         intrinsic_scores_.erase(block_id);
+        heavy_hitter_scores_.erase(block_id);
         auto it = block_bucket_.find(block_id);
         if (it != block_bucket_.end()) {
             uint32_t old_bucket = it->second;
@@ -451,8 +486,49 @@ public:
     // Among same-recency bucket candidates, prefer LOWEST intrinsic score.
     // Intrinsic scores decay with recency: effective = score * exp(-decay * ticks_since_update).
     // Blocks with NO intrinsic score yet use bucket's default ordering.
+    // If eviction_policy_ == EvictionPolicy::HEAVY_HITTER (H2O, arXiv:2306.14048):
+    // Scans across all recency buckets to evict the unpinned page with the LOWEST
+    // cumulative attention score globally (breaking equal-score ties by oldest bucket),
+    // retaining high-attention heavy hitters even if older than cold transient pages.
     int32_t evict_next() {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (eviction_policy_ == EvictionPolicy::HEAVY_HITTER) {
+            uint32_t best_bucket = 0;
+            auto best_it = buckets_[0].end();
+            bool found = false;
+            double lowest_cumulative = std::numeric_limits<double>::infinity();
+
+            for (uint32_t i = 0; i < NUM_BUCKETS; ++i) {
+                uint32_t idx = (current_tick_ + 1 + i) % NUM_BUCKETS;
+                auto& b_list = buckets_[idx];
+                if (b_list.empty()) continue;
+
+                for (auto it = b_list.begin(); it != b_list.end(); ++it) {
+                    int32_t blk = *it;
+                    if (pinned_.count(blk)) continue;
+
+                    auto s_it = heavy_hitter_scores_.find(blk);
+                    double cumulative = (s_it == heavy_hitter_scores_.end()) ? 0.0 : s_it->second;
+                    if (!found || cumulative < lowest_cumulative) {
+                        lowest_cumulative = cumulative;
+                        best_bucket = idx;
+                        best_it = it;
+                        found = true;
+                    }
+                }
+            }
+
+            if (found) {
+                int32_t victim = *best_it;
+                buckets_[best_bucket].erase(best_it);
+                block_bucket_.erase(victim);
+                intrinsic_scores_.erase(victim);
+                heavy_hitter_scores_.erase(victim);
+                return victim;
+            }
+            return -1;
+        }
+
         for (uint32_t i = 0; i < NUM_BUCKETS; ++i) {
             uint32_t idx = (current_tick_ + 1 + i) % NUM_BUCKETS;
             auto& b_list = buckets_[idx];
@@ -469,6 +545,7 @@ public:
                     }
                     block_bucket_.erase(victim);
                     intrinsic_scores_.erase(victim);
+                    heavy_hitter_scores_.erase(victim);
                     return victim;
                 }
             } else {
@@ -506,6 +583,7 @@ public:
                     b_list.erase(best_it);
                     block_bucket_.erase(victim);
                     intrinsic_scores_.erase(victim);
+                    heavy_hitter_scores_.erase(victim);
                     return victim;
                 }
             }
@@ -534,6 +612,8 @@ private:
     std::unordered_map<int32_t, uint32_t> block_bucket_;
     std::unordered_set<int32_t> pinned_;
     std::unordered_map<int32_t, IntrinsicScoreRecord> intrinsic_scores_;
+    // H2O cumulative attention score per block (never decayed; see HEAVY_HITTER policy)
+    std::unordered_map<int32_t, double> heavy_hitter_scores_;
     float score_decay_constant_ = 0.01f;
     EvictionPolicy eviction_policy_ = EvictionPolicy::LRU;
     mutable std::mutex mutex_;
@@ -757,6 +837,23 @@ public:
 
     void record_block_access(int32_t block_id, uint32_t ref_count = 1) {
         lru_.record_access(block_id, ref_count);
+    }
+
+    // H2O heavy-hitter retention passthroughs (default-off; see BucketedLRUCache)
+    void enable_heavy_hitter_retention(bool enable) {
+        lru_.set_heavy_hitter_enabled(enable);
+    }
+
+    bool is_heavy_hitter_retention_enabled() const {
+        return lru_.is_heavy_hitter_enabled();
+    }
+
+    void record_block_attention(int32_t block_id, float attention_score) {
+        lru_.record_attention_score(block_id, attention_score);
+    }
+
+    double heavy_hitter_score(int32_t block_id) const {
+        return lru_.heavy_hitter_score(block_id);
     }
 
     bool is_block_pinned(int32_t block_id) const {

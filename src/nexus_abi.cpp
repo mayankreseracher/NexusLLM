@@ -541,6 +541,88 @@ NEXUS_API int32_t nexus_verify_partition_and_bucketed_lru(void) {
     // Check that recent mandatory blocks are flagged as pinned
     if (!part->is_block_pinned(b3.back())) return -12;
 
+    // Test 7: H2O heavy-hitter retention (arXiv:2306.14048, manifest paper id 3)
+    // Enabled via MemoryPartition passthrough; coldest cumulative-score pages must
+    // be evicted under over-allocation while the heavy hitter survives, with no
+    // block leak after release. New failure codes continue from -13.
+    {
+        auto hh_kv = std::make_shared<nexus::PagedKVCacheManager>(64, 2, 4, 64);
+        const size_t hh_free_before = hh_kv->get_free_blocks_count();
+        auto hh_part = nexus::PartitionManager::instance().create_partition_with_budget(
+            "tenant_hh_test", nexus::PartitionScope::SHARED_TENANT,
+            nexus::RequestBudget{0, 4}, hh_kv
+        );
+        int32_t hh_result = 0;
+        std::vector<int32_t> hh_all;
+        if (!hh_part) {
+            hh_result = -13;
+        } else {
+            hh_part->enable_heavy_hitter_retention(true);
+            if (!hh_part->is_heavy_hitter_retention_enabled()) hh_result = -14;
+
+            std::vector<int32_t> hh_blocks;
+            if (hh_result == 0) {
+                hh_blocks = hh_part->allocate_blocks(4);
+                if (hh_blocks.size() != 4) hh_result = -15;
+            }
+            if (hh_result == 0) {
+                hh_all = hh_blocks;
+                // Distinct cumulative scores: heavy (150, accumulated) >> cold pages.
+                hh_part->record_block_attention(hh_blocks[0], 100.0f);
+                hh_part->record_block_attention(hh_blocks[0], 50.0f);
+                hh_part->record_block_attention(hh_blocks[1], 1.0f);
+                hh_part->record_block_attention(hh_blocks[2], 2.0f);
+                hh_part->record_block_attention(hh_blocks[3], 3.0f);
+                if (hh_part->heavy_hitter_score(hh_blocks[0]) != 150.0) hh_result = -16;
+
+                // Over-allocate beyond budget (4): forces eviction of the 2 coldest pages.
+                auto hh_new = (hh_result == 0) ? hh_part->allocate_blocks(2) : std::vector<int32_t>{};
+                if (hh_result == 0 && hh_part->get_allocated_count() != 4) hh_result = -17;
+                if (hh_result == 0 && hh_part->heavy_hitter_score(hh_blocks[0]) != 150.0) hh_result = -18;
+                if (hh_result == 0 && (hh_part->heavy_hitter_score(hh_blocks[1]) != 0.0 ||
+                                       hh_part->heavy_hitter_score(hh_blocks[2]) != 0.0)) hh_result = -19;
+                if (hh_result == 0 && hh_part->heavy_hitter_score(hh_blocks[3]) != 3.0) hh_result = -20;
+                hh_all.insert(hh_all.end(), hh_new.begin(), hh_new.end());
+            }
+            if (!hh_all.empty()) hh_part->release_blocks(hh_all);
+            if (hh_result == 0 && hh_kv->get_free_blocks_count() != hh_free_before) hh_result = -21;
+            nexus::PartitionManager::instance().remove_partition("tenant_hh_test");
+        }
+        if (hh_result != 0) return hh_result;
+    }
+
+    // Test 8: INT4 fused GEMV == dequantize-then-dot (Bucket 2 audit; codes continue from -22)
+    // Covers cols not a multiple of 8 (row-stride rounding) and group_size (4)
+    // smaller than the AVX2 chunk width, both of which previously misaligned rows.
+    {
+        const size_t q_rows = 2, q_cols = 100;
+        for (size_t q_group : {size_t(128), size_t(4)}) {
+            const size_t q_packed_cols = (q_cols + 7) / 8;
+            const size_t q_groups = (q_cols + q_group - 1) / q_group;
+            std::vector<uint32_t> q_packed(q_rows * q_packed_cols);
+            std::vector<float> q_scales(q_rows * q_groups), q_zeros(q_rows * q_groups), q_x(q_cols);
+            uint32_t lcg = 12345u;
+            auto nextf = [&]() { lcg = lcg * 1664525u + 1013904223u; return static_cast<float>((lcg >> 8) & 0xFFFF) / 32768.0f - 1.0f; };
+            for (auto& v : q_packed) v = lcg = lcg * 1664525u + 1013904223u;
+            for (size_t i = 0; i < q_scales.size(); ++i) { q_scales[i] = 0.05f + 0.03f * std::fabs(nextf()); q_zeros[i] = std::fabs(nextf()) * 4.0f; }
+            for (auto& v : q_x) v = nextf();
+
+            std::vector<float> q_y(q_rows, 0.0f);
+            nexus::QuantizationKernel::fused_gemv_int4(q_packed.data(), q_x.data(), q_scales.data(),
+                                                       q_zeros.data(), q_y.data(), q_rows, q_cols, q_group);
+            for (size_t r = 0; r < q_rows; ++r) {
+                std::vector<float> q_w(q_cols);
+                nexus::QuantizationKernel::dequantize_int4_awq(q_packed.data() + r * q_packed_cols,
+                                                               q_scales.data() + r * q_groups,
+                                                               q_zeros.data() + r * q_groups,
+                                                               q_w.data(), q_cols, q_group);
+                float ref = 0.0f;
+                for (size_t i = 0; i < q_cols; ++i) ref += q_w[i] * q_x[i];
+                if (std::fabs(q_y[r] - ref) > 1e-3f * (1.0f + std::fabs(ref))) return -22;
+            }
+        }
+    }
+
     nexus::PartitionManager::instance().remove_partition("tenant_test");
     return 0; // All checks passed
 }

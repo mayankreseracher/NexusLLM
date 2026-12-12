@@ -108,16 +108,35 @@ void QuantizationKernel::fused_gemv_int4(const uint32_t* W_packed,
                                        size_t rows, 
                                        size_t cols, 
                                        size_t group_size) {
-    size_t packed_cols = cols / 8;
+    // Packed row stride must cover a partial final word (cols need not be a
+    // multiple of 8), and group stride must round up (cols need not be a
+    // multiple of group_size). Floor division here misaligns rows > 0.
+    const size_t packed_cols = (cols + 7) / 8;
+    const size_t groups_per_row = (group_size != 0) ? ((cols + group_size - 1) / group_size) : 0;
     for (size_t r = 0; r < rows; ++r) {
         const uint32_t* row_packed = W_packed + (r * packed_cols);
-        size_t g_base = r * (cols / group_size);
+        size_t g_base = r * groups_per_row;
 
 #if defined(NEXUS_HAVE_ARM_NEON)
         // High-throughput ARM NEON vector accumulator
         float32x4_t v_acc = vdupq_n_f32(0.0f);
         size_t c = 0;
         for (; c + 4 <= cols; c += 4) {
+            // A vector chunk must lie within a single quantization group;
+            // otherwise fall back to per-element scale/zero lookup.
+            if ((c % group_size) + 4 > group_size) {
+                for (size_t k = 0; k < 4; ++k) {
+                    size_t col_idx = c + k;
+                    size_t g_idx = g_base + (col_idx / group_size);
+                    float scale = scales[g_idx];
+                    float zero = zeros ? zeros[g_idx] : 0.0f;
+                    uint32_t word = row_packed[col_idx / 8];
+                    uint32_t q = (word >> ((col_idx % 8) * 4)) & 0x0F;
+                    float w = (static_cast<float>(q) - zero) * scale;
+                    v_acc = vfmaq_f32(v_acc, vdupq_n_f32(w * x[col_idx]), vdupq_n_f32(0.0f));
+                }
+                continue;
+            }
             size_t g_idx = g_base + (c / group_size);
             float scale = scales[g_idx];
             float zero = zeros ? zeros[g_idx] : 0.0f;
@@ -148,8 +167,24 @@ void QuantizationKernel::fused_gemv_int4(const uint32_t* W_packed,
 #elif defined(NEXUS_HAVE_AVX2)
         // High-throughput AVX2 + FMA vector accumulator
         __m256 v_acc = _mm256_setzero_ps();
+        float chunk_scalar = 0.0f; // accumulated by group-straddling chunks (below)
         size_t c = 0;
         for (; c + 8 <= cols; c += 8) {
+            // A vector chunk must lie within a single quantization group;
+            // otherwise fall back to per-element scale/zero lookup.
+            if ((c % group_size) + 8 > group_size) {
+                for (size_t k = 0; k < 8; ++k) {
+                    size_t col_idx = c + k;
+                    size_t g_idx = g_base + (col_idx / group_size);
+                    float scale = scales[g_idx];
+                    float zero = zeros ? zeros[g_idx] : 0.0f;
+                    uint32_t word = row_packed[col_idx / 8];
+                    uint32_t q = (word >> ((col_idx % 8) * 4)) & 0x0F;
+                    float w = (static_cast<float>(q) - zero) * scale;
+                    chunk_scalar += w * x[col_idx];
+                }
+                continue;
+            }
             size_t g_idx = g_base + (c / group_size);
             float scale = scales[g_idx];
             float zero = zeros ? zeros[g_idx] : 0.0f;
@@ -169,7 +204,7 @@ void QuantizationKernel::fused_gemv_int4(const uint32_t* W_packed,
         alignas(32) float acc_arr[8];
         _mm256_store_ps(acc_arr, v_acc);
         float sum = acc_arr[0] + acc_arr[1] + acc_arr[2] + acc_arr[3] +
-                    acc_arr[4] + acc_arr[5] + acc_arr[6] + acc_arr[7];
+                    acc_arr[4] + acc_arr[5] + acc_arr[6] + acc_arr[7] + chunk_scalar;
 
         for (; c < cols; ++c) {
             size_t g_idx = g_base + (c / group_size);
@@ -721,24 +756,28 @@ void QuantizationKernel::fused_gemv_q6_k(const BlockQ6_K* W_q6_k,
                 float32x4_t v_scale = vdupq_n_f32(scale);
                 float32x4_t v_acc = vdupq_n_f32(0.0f);
 
-                for (size_t i = 0; i < 8; i += 2) {
-                    uint8_t l0 = ql[ql_offset + i];
-                    uint8_t l1 = ql[ql_offset + i + 1];
+                // Fill weights in scalar element order (lows at [0..8), highs at
+                // [8..16)) so each NEON lane pairs with its contiguous x element.
+                // (The previous interleaved fill paired hi elements with x[i+1..].)
+                float w_sb[16];
+                for (size_t i = 0; i < 8; ++i) {
+                    uint8_t l_byte = ql[ql_offset + i];
                     uint8_t h_byte = qh[qh_offset + (i / 2)];
+                    uint8_t h_shift = (i % 2) * 4;
 
-                    uint8_t h00 = (h_byte) & 0x03;
-                    uint8_t h01 = (h_byte >> 2) & 0x03;
-                    uint8_t h10 = (h_byte >> 4) & 0x03;
-                    uint8_t h11 = (h_byte >> 6) & 0x03;
+                    uint8_t h0 = (h_byte >> h_shift) & 0x03;
+                    uint8_t h1 = (h_byte >> (h_shift + 2)) & 0x03;
 
-                    float w[4];
-                    w[0] = static_cast<float>(static_cast<int8_t>((l0 & 0x0F) | (h00 << 4)) - 32);
-                    w[1] = static_cast<float>(static_cast<int8_t>((l0 >> 4)   | (h01 << 4)) - 32);
-                    w[2] = static_cast<float>(static_cast<int8_t>((l1 & 0x0F) | (h10 << 4)) - 32);
-                    w[3] = static_cast<float>(static_cast<int8_t>((l1 >> 4)   | (h11 << 4)) - 32);
+                    int8_t v0 = static_cast<int8_t>((l_byte & 0x0F) | (h0 << 4)) - 32;
+                    int8_t v1 = static_cast<int8_t>((l_byte >> 4)   | (h1 << 4)) - 32;
 
-                    float32x4_t vw = vmulq_f32(vld1q_f32(w), v_scale);
-                    float32x4_t vx = vld1q_f32(x_sb + i * 2);
+                    w_sb[i]     = static_cast<float>(v0);
+                    w_sb[i + 8] = static_cast<float>(v1);
+                }
+
+                for (size_t vi = 0; vi < 16; vi += 4) {
+                    float32x4_t vw = vmulq_f32(vld1q_f32(w_sb + vi), v_scale);
+                    float32x4_t vx = vld1q_f32(x_sb + vi);
                     v_acc = vfmaq_f32(v_acc, vw, vx);
                 }
                 total_sum += vaddvq_f32(v_acc);

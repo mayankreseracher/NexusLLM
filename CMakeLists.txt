@@ -135,6 +135,20 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_triattention_variance PRIVATE pthread)
 endif()
 
+# H2O Heavy-Hitter Retention Eviction Validation (arXiv:2306.14048)
+add_executable(test_heavy_hitter_eviction tests/test_heavy_hitter_eviction.cpp)
+target_link_libraries(test_heavy_hitter_eviction PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_heavy_hitter_eviction PRIVATE pthread)
+endif()
+
+# Quantization Fused-GEMV vs Dequantize Equivalence Audit (Bucket 2)
+add_executable(test_quantization_audit tests/test_quantization_audit.cpp)
+target_link_libraries(test_quantization_audit PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_quantization_audit PRIVATE pthread)
+endif()
+
 # TurboQuant Step 1: Pure Kernels & Numerics Validation
 add_executable(test_turboquant_step1 tests/test_turboquant_step1.cpp)
 target_link_libraries(test_turboquant_step1 PRIVATE nexus_engine)
@@ -321,6 +335,10 @@ elseif(UNIX)
         INSTALL_RPATH "$ORIGIN"
     )
     set_target_properties(test_triattention_variance PROPERTIES
+        BUILD_RPATH "$ORIGIN"
+        INSTALL_RPATH "$ORIGIN"
+    )
+    set_target_properties(test_heavy_hitter_eviction PROPERTIES
         BUILD_RPATH "$ORIGIN"
         INSTALL_RPATH "$ORIGIN"
     )
