@@ -172,6 +172,42 @@ class NetKVInstanceSelector:
                 best_idx = idx
         return best_idx
 
+
+# ============================================================================
+# FluidPD (arXiv:2610.06917, manifest id 123, Bucket 5):
+# In-place elasticity for SLO-aware prefill-decode disaggregated serving (Sec. 3).
+# ============================================================================
+class FluidPDConfig:
+    def __init__(
+        self,
+        enabled: bool = False,
+        ttft_slo_ms: float = 200.0,
+        tpot_slo_ms: float = 50.0,
+    ):
+        self.enabled = enabled
+        self.ttft_slo_ms = ttft_slo_ms
+        self.tpot_slo_ms = tpot_slo_ms
+
+
+class FluidPDElasticController:
+    def __init__(self, cfg: FluidPDConfig | None = None):
+        self.cfg = cfg or FluidPDConfig()
+
+    def rebalance_roles(
+        self,
+        n_prefill: int,
+        n_decode: int,
+        observed_ttft_ms: float,
+        observed_tpot_ms: float,
+    ) -> tuple | None:
+        if not self.cfg.enabled:
+            return None
+        if observed_ttft_ms > self.cfg.ttft_slo_ms and n_decode > 1:
+            return (n_prefill + 1, n_decode - 1)
+        if observed_tpot_ms > self.cfg.tpot_slo_ms and n_prefill > 1:
+            return (n_prefill - 1, n_decode + 1)
+        return (n_prefill, n_decode)
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,
