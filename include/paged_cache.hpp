@@ -447,4 +447,16 @@ std::vector<size_t> fastgen_select_indices(
     const FastGenConfig& cfg
 );
 
+// KVSharer (arXiv:2410.18517, manifest id 45, Bucket 1):
+// Layer-wise dissimilar KV cache sharing (pairs layers with lowest cosine similarity, Sec. 3).
+struct KVSharerConfig {
+    bool enabled = false;  // Default-off
+    size_t max_pairs = 4;  // Maximum dissimilar layer pairs to share
+};
+
+std::vector<std::pair<size_t, size_t>> kvsharer_select_dissimilar_pairs(
+    const std::vector<std::vector<float>>& layer_kvs,
+    const KVSharerConfig& cfg
+);
+
 } // namespace nexus

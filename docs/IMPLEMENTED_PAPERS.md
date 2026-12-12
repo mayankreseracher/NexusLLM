@@ -28,5 +28,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 87 | Accelerating LLM Inference with Staged Speculative Decoding | [2308.04623](https://arxiv.org/abs/2308.04623) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_staged_speculative.cpp` | full |
 | 24 | Layer-Condensed KV Cache for Efficient Inference of Large Language Models | [2405.10637](https://arxiv.org/abs/2405.10637) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_lckv_mapping.cpp` | full |
 | 35 | Model Tells You What to Discard: Adaptive KV Cache Compression for LLMs | [2310.01801](https://arxiv.org/abs/2310.01801) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_fastgen_compression.cpp` | full |
+| 45 | KVSharer: Efficient Inference via Layer-Wise Dissimilar KV Cache Sharing | [2410.18517](https://arxiv.org/abs/2410.18517) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvsharer_pairing.cpp` | full |
 
-manifest papers implemented: 24 / 200
+manifest papers implemented: 25 / 200

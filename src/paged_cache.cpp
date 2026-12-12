@@ -608,4 +608,55 @@ std::vector<size_t> fastgen_select_indices(
     return selected;
 }
 
+// ============================================================================
+// KVSharer (arXiv:2410.18517, manifest id 45, Bucket 1):
+// Layer-wise dissimilar KV cache sharing (pairs layers with lowest cosine similarity, Sec. 3).
+// ============================================================================
+std::vector<std::pair<size_t, size_t>> kvsharer_select_dissimilar_pairs(
+    const std::vector<std::vector<float>>& layer_kvs,
+    const KVSharerConfig& cfg
+) {
+    const size_t L = layer_kvs.size();
+    if (!cfg.enabled || L < 2 || cfg.max_pairs == 0) {
+        return {};
+    }
+    auto cosine_sim = [](const std::vector<float>& a, const std::vector<float>& b) -> double {
+        const size_t d = std::min(a.size(), b.size());
+        double dot = 0.0, na = 0.0, nb = 0.0;
+        for (size_t i = 0; i < d; ++i) {
+            dot += static_cast<double>(a[i]) * b[i];
+            na += static_cast<double>(a[i]) * a[i];
+            nb += static_cast<double>(b[i]) * b[i];
+        }
+        double denom = std::sqrt(na) * std::sqrt(nb);
+        return (denom > 1e-12) ? (dot / denom) : 0.0;
+    };
+
+    struct PairSim {
+        double sim;
+        size_t i;
+        size_t j;
+    };
+    std::vector<PairSim> candidates;
+    for (size_t i = 0; i < L; ++i) {
+        for (size_t j = i + 1; j < L; ++j) {
+            candidates.push_back({cosine_sim(layer_kvs[i], layer_kvs[j]), i, j});
+        }
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const PairSim& a, const PairSim& b) { return a.sim < b.sim; });
+
+    std::vector<bool> used(L, false);
+    std::vector<std::pair<size_t, size_t>> pairs;
+    for (const auto& c : candidates) {
+        if (pairs.size() >= cfg.max_pairs) break;
+        if (!used[c.i] && !used[c.j]) {
+            used[c.i] = true;
+            used[c.j] = true;
+            pairs.emplace_back(c.i, c.j);
+        }
+    }
+    return pairs;
+}
+
 } // namespace nexus
