@@ -231,6 +231,41 @@ class CalloRecoveryRouter:
             return "SPEC_ON_STALE_KV"
         return "FULL_PREFILL"
 
+
+# ============================================================================
+# ELDR (arXiv:2607.00466, manifest id 135, Bucket 5):
+# Expert-locality-aware decode routing for PD-disaggregated MoE serving (Sec. 3).
+# ============================================================================
+class ELDRConfig:
+    def __init__(self, enabled: bool = False, locality_weight: float = 0.7):
+        self.enabled = enabled
+        self.locality_weight = locality_weight
+
+
+class ELDRDecodeRouter:
+    def __init__(self, cfg: ELDRConfig | None = None):
+        self.cfg = cfg or ELDRConfig()
+
+    def select_decode_node(
+        self,
+        predicted_experts: set,
+        node_cached_experts: List[set],
+        node_loads: List[float],
+    ) -> int | None:
+        if not self.cfg.enabled or not node_cached_experts or len(node_cached_experts) != len(node_loads):
+            return None
+        max_load = max(1.0, max(node_loads))
+        n_exp = max(1, len(predicted_experts))
+        best_idx = 0
+        best_score = -1e9
+        for idx, (cached, load) in enumerate(zip(node_cached_experts, node_loads)):
+            overlap = len(predicted_experts & cached) / n_exp
+            score = self.cfg.locality_weight * overlap - (1.0 - self.cfg.locality_weight) * (load / max_load)
+            if score > best_score:
+                best_score = score
+                best_idx = idx
+        return best_idx
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,

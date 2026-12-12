@@ -75,5 +75,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 74 | Hybrid Spark: Adaptive Speculative Decoding That Lets the Content Choose the Drafter | [2611.05611](https://arxiv.org/abs/2611.05611) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_hybrid_spark.cpp` | full |
 | 123 | FluidPD: In-Place Elasticity for SLO-Aware Prefill-Decode Disaggregated LLM Serving | [2610.06917](https://arxiv.org/abs/2610.06917) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_fluidpd_elastic.py` | full |
 | 129 | Callo: Serving Cache-Miss Requests with Speculative Decoding on Invalidated KV under Prefill-Decode Disaggregation | [2611.18459](https://arxiv.org/abs/2611.18459) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_callo_router.py` | full |
+| 135 | ELDR: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving | [2607.00466](https://arxiv.org/abs/2607.00466) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_eldr_router.py` | full |
 
-manifest papers implemented: 71 / 200
+manifest papers implemented: 72 / 200
