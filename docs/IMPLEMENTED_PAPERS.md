@@ -118,5 +118,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 118 | SPAD: Specialized Prefill and Decode Hardware for Disaggregated LLM Inference | [2510.08544](https://arxiv.org/abs/2510.08544) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_spad_provisioner.py` | full |
 | 119 | Two Birds, One Pass: Unified Prefill and Decode Routing for PD-Disaggregated LLM Serving | [2612.14893](https://arxiv.org/abs/2612.14893) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_unified_pd_routing.py` | full |
 | 124 | Analytical Power-Aware Provisioning for Prefill-Decode Disaggregated AI Inference | [2609.24639](https://arxiv.org/abs/2609.24639) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_power_aware_provisioning.py` | full |
+| 125 | DUET: Disaggregated Hybrid Mamba-Transformer LLMs with Prefill and Decode-Specific Packages | [2603.15530](https://arxiv.org/abs/2603.15530) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_duet_layer_placement.py` | full |
 
-manifest papers implemented: 114 / 200
+manifest papers implemented: 115 / 200

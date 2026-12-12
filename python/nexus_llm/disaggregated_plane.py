@@ -656,3 +656,28 @@ class PowerAwareProvisioner:
         return {"prefill_units": np_, "decode_units": nd_, "power_w": spent,
                 "total_tput": np_ * prefill_tput + nd_ * decode_tput}
 
+
+
+class DuetConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class DuetLayerPlacer:
+    """DUET hybrid Mamba-transformer placement: SSM layers run on the
+    prefill-specialist node, attention/MLP layers on the decode node (Sec. 3)."""
+    def __init__(self, cfg: DuetConfig | None = None):
+        self.cfg = cfg or DuetConfig()
+
+    def place(self, layer_kinds: List[str]) -> List[str] | None:
+        if not self.cfg.enabled:
+            return None
+        out = []
+        for k in layer_kinds:
+            ku = k.upper()
+            if "SSM" in ku or "MAMBA" in ku:
+                out.append("PREFILL_NODE")
+            else:
+                out.append("DECODE_NODE")
+        return out
+
