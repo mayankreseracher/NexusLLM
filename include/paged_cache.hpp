@@ -1117,4 +1117,15 @@ std::vector<float> rank_factorized_project(
     const RankFactorizedConfig& cfg
 );
 
+
+// H-FA: Hybrid Floating-Point and Logarithmic Attention (arXiv:2511.00295, manifest id 195, Bucket 8):
+// Hybrid exp: normal-range scores use fp exp; deep-tail scores use a
+// log-domain power-of-two evaluation (Sec. 3).
+struct HybridExpConfig {
+    bool enabled = false;  // Default-off
+    float tail_threshold = -10.0f;
+};
+
+float hybrid_exp(float x, const HybridExpConfig& cfg);
+
 } // namespace nexus

@@ -2059,4 +2059,18 @@ std::vector<float> rank_factorized_project(
     return out;
 }
 
+
+// ============================================================================
+// Hybrid Float-Log Exp (arXiv:2511.00295, id 195, Bucket 8)
+// ============================================================================
+float hybrid_exp(float x, const HybridExpConfig& cfg) {
+    if (!cfg.enabled) return std::exp(x);
+    if (x >= cfg.tail_threshold) return std::exp(x);
+    // Log-domain tail: e^x = 2^(x/ln2) via integer/fraction split.
+    const double t = static_cast<double>(x) / 0.6931471805599453;
+    const double fl = std::floor(t);
+    const double frac = t - fl;
+    return static_cast<float>(std::ldexp(1.0 + frac * 0.6931471805599453, static_cast<int>(fl)));
+}
+
 } // namespace nexus
