@@ -163,4 +163,20 @@ std::vector<float> bidirectional_audio_smooth(
     const AudioMambaConfig& cfg
 );
 
+
+// Bi-Mamba+: Bidirectional Mamba for Time Series Forecasting
+// (arXiv:2404.15772, manifest id 147, Bucket 6):
+// Alpha-mixed bidirectional scan: forward and backward selective-scan
+// states combine as alpha*fwd + (1-alpha)*bwd (Sec. 3).
+struct BimambaPlusConfig {
+    bool enabled = false;  // Default-off
+    float alpha = 0.7f;    // Weight on the forward scan
+    float decay = 0.5f;
+};
+
+std::vector<float> bimamba_plus_scan(
+    const std::vector<float>& x,
+    const BimambaPlusConfig& cfg
+);
+
 } // namespace nexus

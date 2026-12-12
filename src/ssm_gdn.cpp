@@ -343,4 +343,23 @@ std::vector<float> bidirectional_audio_smooth(
     return y;
 }
 
+
+// ============================================================================
+// Bi-Mamba+ Alpha Mixing (arXiv:2404.15772, id 147, Bucket 6)
+// ============================================================================
+std::vector<float> bimamba_plus_scan(
+    const std::vector<float>& x,
+    const BimambaPlusConfig& cfg
+) {
+    if (!cfg.enabled || x.empty()) return x;
+    const float d = std::max(0.0f, std::min(0.999f, cfg.decay));
+    const float a = std::max(0.0f, std::min(1.0f, cfg.alpha));
+    const size_t n = x.size();
+    std::vector<float> f(n), b(n), y(n);
+    for (size_t i = 0; i < n; ++i) f[i] = x[i] + (i > 0 ? d * f[i - 1] : 0.0f);
+    for (size_t i = n; i-- > 0;) b[i] = x[i] + (i + 1 < n ? d * b[i + 1] : 0.0f);
+    for (size_t i = 0; i < n; ++i) y[i] = a * f[i] + (1.0f - a) * b[i];
+    return y;
+}
+
 } // namespace nexus

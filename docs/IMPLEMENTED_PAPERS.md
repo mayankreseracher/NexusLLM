@@ -180,5 +180,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 144 | RWKV-PCSSC: Exploring RWKV Model for Point Cloud Semantic Scene Completion | [2511.09878](https://arxiv.org/abs/2511.09878) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_rwkv_pointcloud_mix.cpp` | full |
 | 145 | MambaCSP: Hybrid-Attention State Space Models for Hardware-Efficient Channel State Prediction | [2604.21957](https://arxiv.org/abs/2604.21957) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambacsp_channel_gate.cpp` | full |
 | 146 | Audio Mamba: Bidirectional State Space Model for Audio Representation Learning | [2406.03344](https://arxiv.org/abs/2406.03344) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_audio_mamba_bidir.cpp` | full |
+| 147 | Bi-Mamba+: Bidirectional Mamba for Time Series Forecasting | [2404.15772](https://arxiv.org/abs/2404.15772) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_bimamba_plus.cpp` | full |
 
-manifest papers implemented: 176 / 200
+manifest papers implemented: 177 / 200
