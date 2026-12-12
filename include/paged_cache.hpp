@@ -541,4 +541,25 @@ std::vector<size_t> infinigen_speculative_prefetch(
     const InfiniGenConfig& cfg
 );
 
+// KV-CAR (arXiv:2512.06727, manifest id 18, Bucket 1):
+// Linear autoencoder compression & reconstruction for KV cache (Sec. 3).
+struct KVCARConfig {
+    bool enabled = false;    // Default-off
+    size_t latent_dim = 4;   // Compressed latent dimension r < head_dim
+};
+
+std::vector<float> kvcar_encode(
+    const std::vector<float>& kv_vec,
+    const std::vector<float>& w_enc,
+    size_t head_dim,
+    const KVCARConfig& cfg
+);
+
+std::vector<float> kvcar_decode(
+    const std::vector<float>& latent,
+    const std::vector<float>& w_dec,
+    size_t head_dim,
+    const KVCARConfig& cfg
+);
+
 } // namespace nexus

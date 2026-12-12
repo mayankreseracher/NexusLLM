@@ -854,4 +854,46 @@ std::vector<size_t> infinigen_speculative_prefetch(
     return out;
 }
 
+// ============================================================================
+// KV-CAR (arXiv:2512.06727, manifest id 18, Bucket 1):
+// Linear autoencoder compression & reconstruction for KV cache (Sec. 3).
+// ============================================================================
+std::vector<float> kvcar_encode(
+    const std::vector<float>& kv_vec,
+    const std::vector<float>& w_enc,
+    size_t head_dim,
+    const KVCARConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || cfg.latent_dim == 0 ||
+        kv_vec.size() != head_dim || w_enc.size() != cfg.latent_dim * head_dim) {
+        return {};
+    }
+    std::vector<float> z(cfg.latent_dim, 0.0f);
+    for (size_t r = 0; r < cfg.latent_dim; ++r) {
+        float acc = 0.0f;
+        for (size_t d = 0; d < head_dim; ++d) acc += w_enc[r * head_dim + d] * kv_vec[d];
+        z[r] = acc;
+    }
+    return z;
+}
+
+std::vector<float> kvcar_decode(
+    const std::vector<float>& latent,
+    const std::vector<float>& w_dec,
+    size_t head_dim,
+    const KVCARConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || cfg.latent_dim == 0 ||
+        latent.size() != cfg.latent_dim || w_dec.size() != head_dim * cfg.latent_dim) {
+        return {};
+    }
+    std::vector<float> out(head_dim, 0.0f);
+    for (size_t d = 0; d < head_dim; ++d) {
+        float acc = 0.0f;
+        for (size_t r = 0; r < cfg.latent_dim; ++r) acc += w_dec[d * cfg.latent_dim + r] * latent[r];
+        out[d] = acc;
+    }
+    return out;
+}
+
 } // namespace nexus
