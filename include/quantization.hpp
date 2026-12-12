@@ -719,4 +719,23 @@ std::vector<float> spectral_rotation_quantize(
     const SpectralRotationConfig& cfg
 );
 
+
+// Smaller Models, Unexpected Costs: Trade-offs in LLM Quantization
+// (arXiv:2606.27205, manifest id 68, Bucket 2):
+// Multi-objective trade-off selection over normalized error/latency/energy
+// candidate configurations (Sec. 4).
+struct QuantTradeoffConfig {
+    bool enabled = false;  // Default-off
+    float w_error = 1.0f;
+    float w_latency = 1.0f;
+    float w_energy = 1.0f;
+};
+
+int quant_tradeoff_select(
+    const std::vector<float>& errors,
+    const std::vector<float>& latencies_s,
+    const std::vector<float>& energies_j,
+    const QuantTradeoffConfig& cfg
+);
+
 } // namespace nexus

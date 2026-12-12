@@ -1941,4 +1941,34 @@ std::vector<float> spectral_rotation_quantize(
     return out;
 }
 
+
+// ============================================================================
+// Quantization Trade-off Selection (arXiv:2606.27205, id 68, Bucket 2)
+// ============================================================================
+int quant_tradeoff_select(
+    const std::vector<float>& errors,
+    const std::vector<float>& latencies_s,
+    const std::vector<float>& energies_j,
+    const QuantTradeoffConfig& cfg
+) {
+    if (!cfg.enabled) return -1;
+    const size_t n = errors.size();
+    if (n == 0 || latencies_s.size() != n || energies_j.size() != n) return -1;
+    auto max_of = [](const std::vector<float>& v) {
+        float m = 0.0f;
+        for (float x : v) m = std::max(m, x);
+        return (m > 0.0f) ? m : 1.0f;
+    };
+    const float me = max_of(errors), ml = max_of(latencies_s), mn = max_of(energies_j);
+    int best = -1;
+    float best_score = 0.0f;
+    for (size_t i = 0; i < n; ++i) {
+        const float score = cfg.w_error * errors[i] / me
+                          + cfg.w_latency * latencies_s[i] / ml
+                          + cfg.w_energy * energies_j[i] / mn;
+        if (best < 0 || score < best_score) { best_score = score; best = static_cast<int>(i); }
+    }
+    return best;
+}
+
 } // namespace nexus
