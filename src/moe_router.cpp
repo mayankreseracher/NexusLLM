@@ -369,4 +369,14 @@ std::vector<size_t> MoEExpertRouter::schedule_tokens_by_expert_locality(
     return cached_first;
 }
 
+
+// ============================================================================
+// ASR MoE Dynamic Downsampling (arXiv:2606.10439, id 94, Bucket 4)
+// ============================================================================
+int asr_moe_downsample_factor(float router_confidence, const AsrDownsampleConfig& cfg) {
+    if (!cfg.enabled) return 1;
+    const float c = std::max(0.0f, std::min(1.0f, router_confidence));
+    return std::max(1, std::min(cfg.max_factor, static_cast<int>(std::ceil(c * static_cast<float>(cfg.max_factor)))));
+}
+
 } // namespace nexus

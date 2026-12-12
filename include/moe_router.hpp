@@ -121,4 +121,17 @@ private:
     std::unordered_set<uint32_t> currently_active_experts_;
 };
 
+
+// Enhancing Multilingual ASR with MoE and Dynamic Downsampling
+// (arXiv:2606.10439, manifest id 94, Bucket 4):
+// Dynamic downsampling before expert routing: high-confidence frames are
+// merged more aggressively (larger factor), low-confidence frames stay
+// fine-grained (Sec. 3).
+struct AsrDownsampleConfig {
+    bool enabled = false;  // Default-off
+    int max_factor = 4;
+};
+
+int asr_moe_downsample_factor(float router_confidence, const AsrDownsampleConfig& cfg);
+
 } // namespace nexus
