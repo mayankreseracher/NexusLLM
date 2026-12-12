@@ -529,3 +529,26 @@ class LoipPipelinePlanner:
         return {"makespan_s": finish_compute, "sequential_s": sequential,
                 "speedup": sequential / finish_compute if finish_compute > 0 else 1.0}
 
+
+
+class ProrsaConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class ProrsaAllocator:
+    """Prefill-decode disaggregation for agentic RL (Prorsa): split the worker
+    pool between rollout (prefill-heavy) and training in proportion to load (Sec. 3)."""
+    def __init__(self, cfg: ProrsaConfig | None = None):
+        self.cfg = cfg or ProrsaConfig()
+
+    def allocate(self, total_workers: int, rollout_load: float, train_load: float) -> Dict[str, int] | None:
+        if not self.cfg.enabled or total_workers < 2:
+            return None
+        total = max(0.0, rollout_load) + max(0.0, train_load)
+        if total <= 1e-12:
+            return {"rollout_workers": total_workers // 2, "train_workers": total_workers - total_workers // 2}
+        rollout = max(1, int(round(total_workers * rollout_load / total)))
+        rollout = min(rollout, total_workers - 1)
+        return {"rollout_workers": rollout, "train_workers": total_workers - rollout}
+
