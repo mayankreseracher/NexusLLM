@@ -30,5 +30,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 35 | Model Tells You What to Discard: Adaptive KV Cache Compression for LLMs | [2310.01801](https://arxiv.org/abs/2310.01801) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_fastgen_compression.cpp` | full |
 | 45 | KVSharer: Efficient Inference via Layer-Wise Dissimilar KV Cache Sharing | [2410.18517](https://arxiv.org/abs/2410.18517) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvsharer_pairing.cpp` | full |
 | 38 | PyramidInfer: Pyramid KV Cache Compression for High-throughput LLM Inference | [2405.12532](https://arxiv.org/abs/2405.12532) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_pyramidinfer.cpp` | full |
+| 95 | Not All Experts are Equal: Efficient Expert Pruning and Skipping for Mixture-of-Experts Large Language Models | [2402.14800](https://arxiv.org/abs/2402.14800) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_expert_skipping.cpp` | full |
 
-manifest papers implemented: 26 / 200
+manifest papers implemented: 27 / 200

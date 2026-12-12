@@ -312,4 +312,35 @@ SwitchRoutingResult MoEExpertRouter::route_switch_batch(
     return res;
 }
 
+// ============================================================================
+// Not All Experts are Equal (arXiv:2402.14800, manifest id 95, Bucket 4):
+// Dynamic expert skipping when secondary routing weight < threshold * primary (Sec. 3).
+// ============================================================================
+MoERoutingDecision MoEExpertRouter::route_with_expert_skipping(
+    const float* x,
+    const float* W_r,
+    size_t d_model,
+    const ExpertSkippingConfig& cfg
+) {
+    if (!cfg.enabled) {
+        return {};
+    }
+    MoERoutingDecision dec = route_token(x, W_r, d_model);
+    if (dec.routing_weights.size() <= 1) {
+        return dec;
+    }
+    const float w0 = dec.routing_weights[0];
+    std::vector<uint32_t> kept_ids = {dec.selected_expert_ids[0]};
+    std::vector<float> kept_w = {w0};
+    for (size_t k = 1; k < dec.routing_weights.size(); ++k) {
+        if (dec.routing_weights[k] >= cfg.skip_ratio_threshold * w0) {
+            kept_ids.push_back(dec.selected_expert_ids[k]);
+            kept_w.push_back(dec.routing_weights[k]);
+        }
+    }
+    dec.selected_expert_ids = std::move(kept_ids);
+    dec.routing_weights = std::move(kept_w);
+    return dec;
+}
+
 } // namespace nexus

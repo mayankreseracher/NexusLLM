@@ -78,6 +78,20 @@ public:
         const SwitchConfig& cfg = SwitchConfig{}
     );
 
+    // Not All Experts are Equal (arXiv:2402.14800, manifest id 95, Bucket 4):
+    // Dynamic expert skipping when secondary routing weight is below threshold * primary (Sec. 3).
+    struct ExpertSkippingConfig {
+        bool enabled = false;             // Default-off
+        float skip_ratio_threshold = 0.3f; // Skip expert k>0 if w_k < threshold * w_0
+    };
+
+    MoERoutingDecision route_with_expert_skipping(
+        const float* x,
+        const float* W_r,
+        size_t d_model,
+        const ExpertSkippingConfig& cfg
+    );
+
     // Stream the required experts into Tier 0 active buffers, keeping inactive ones in Tier 1 RAM
     NexusStatus ensure_active_experts(uint32_t layer_idx, const std::vector<uint32_t>& active_expert_ids);
 
