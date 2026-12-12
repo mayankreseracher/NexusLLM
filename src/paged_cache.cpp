@@ -1359,4 +1359,37 @@ std::vector<float> int8_kv_quantize_dequantize(
     return out;
 }
 
+// ============================================================================
+// MetaKV (arXiv:2609.07966, manifest id 44, Bucket 1):
+// Adaptive KV cache compression under strict memory-budget constraints (Sec. 3).
+// ============================================================================
+std::vector<size_t> metakv_adaptive_compress(
+    const std::vector<float>& attn_scores,
+    const MetaKVConfig& cfg
+) {
+    const size_t n = attn_scores.size();
+    if (!cfg.enabled || n == 0 || cfg.memory_budget_tokens == 0) {
+        return {};
+    }
+    const size_t total_keep = std::min(cfg.memory_budget_tokens, n);
+    const size_t s_keep = std::min(cfg.sink_tokens, total_keep);
+    std::vector<size_t> out;
+    out.reserve(total_keep);
+    for (size_t i = 0; i < s_keep; ++i) out.push_back(i);
+
+    const size_t rem = total_keep - s_keep;
+    if (rem > 0 && n > s_keep) {
+        std::vector<std::pair<float, size_t>> rest;
+        rest.reserve(n - s_keep);
+        for (size_t i = s_keep; i < n; ++i) rest.emplace_back(attn_scores[i], i);
+        std::partial_sort(rest.begin(), rest.begin() + rem, rest.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<size_t> top_idx;
+        for (size_t i = 0; i < rem; ++i) top_idx.push_back(rest[i].second);
+        std::sort(top_idx.begin(), top_idx.end());
+        for (size_t idx : top_idx) out.push_back(idx);
+    }
+    return out;
+}
+
 } // namespace nexus

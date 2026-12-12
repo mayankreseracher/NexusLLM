@@ -762,4 +762,17 @@ std::vector<float> int8_kv_quantize_dequantize(
     const Int8KVConfig& cfg
 );
 
+// MetaKV (arXiv:2609.07966, manifest id 44, Bucket 1):
+// Adaptive KV cache compression under strict memory-budget constraints (Sec. 3).
+struct MetaKVConfig {
+    bool enabled = false;             // Default-off
+    size_t memory_budget_tokens = 16; // Strict token budget ceiling
+    size_t sink_tokens = 2;           // Leading sink tokens always preserved
+};
+
+std::vector<size_t> metakv_adaptive_compress(
+    const std::vector<float>& attn_scores,
+    const MetaKVConfig& cfg
+);
+
 } // namespace nexus
