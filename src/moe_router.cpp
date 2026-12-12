@@ -250,4 +250,66 @@ DeepSeekMoERoutingDecision MoEExpertRouter::route_deepseek_moe(
     return out;
 }
 
+// ============================================================================
+// Switch Transformers (arXiv:2101.03961, manifest id 93, Bucket 4):
+// Top-1 routing (no renorm), capacity factor token dropping, and aux loss (Sec. 2.1, Eq. 4-6).
+// ============================================================================
+SwitchRoutingResult MoEExpertRouter::route_switch_batch(
+    const float* gate_logits,
+    size_t batch_size,
+    const SwitchConfig& cfg
+) {
+    SwitchRoutingResult res;
+    if (!cfg.enabled || !gate_logits || batch_size == 0 || num_experts_ == 0) {
+        return res;
+    }
+
+    const uint32_t N = num_experts_;
+    const float raw_cap = (static_cast<float>(batch_size) / static_cast<float>(N)) * cfg.capacity_factor;
+    res.expert_capacity = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(raw_cap)));
+
+    res.expert_ids.resize(batch_size, 0);
+    res.gate_weights.resize(batch_size, 0.0f);
+    res.dropped.resize(batch_size, false);
+
+    std::vector<uint32_t> expert_counts(N, 0);
+    std::vector<float> mean_probs(N, 0.0f);
+    std::vector<float> probs(N, 0.0f);
+
+    for (size_t t = 0; t < batch_size; ++t) {
+        compute_softmax(gate_logits + t * N, N, probs);
+
+        uint32_t best_id = 0;
+        float best_p = probs[0];
+        for (uint32_t e = 0; e < N; ++e) {
+            mean_probs[e] += probs[e];
+            if (probs[e] > best_p) {
+                best_p = probs[e];
+                best_id = e;
+            }
+        }
+
+        res.expert_ids[t] = best_id;
+        if (expert_counts[best_id] < res.expert_capacity) {
+            expert_counts[best_id]++;
+            res.gate_weights[t] = best_p; // Raw softmax probability (no renorm)
+            res.dropped[t] = false;
+        } else {
+            res.gate_weights[t] = 0.0f;
+            res.dropped[t] = true;
+        }
+    }
+
+    // Auxiliary load-balancing loss: L_aux = alpha * N * sum_i (f_i * P_i)
+    float dot_fp = 0.0f;
+    const float inv_T = 1.0f / static_cast<float>(batch_size);
+    for (uint32_t e = 0; e < N; ++e) {
+        const float f_i = static_cast<float>(expert_counts[e]) * inv_T;
+        const float P_i = mean_probs[e] * inv_T;
+        dot_fp += f_i * P_i;
+    }
+    res.aux_loss = cfg.aux_loss_alpha * static_cast<float>(N) * dot_fp;
+    return res;
+}
+
 } // namespace nexus

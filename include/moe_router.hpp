@@ -30,6 +30,22 @@ struct DeepSeekMoERoutingDecision {
     MoERoutingDecision routed;               // Top-K_r routed experts (renormalized)
 };
 
+// Switch Transformers (arXiv:2101.03961, manifest id 93, Bucket 4):
+// Top-1 routing (no renorm), expert capacity factor token dropping, and aux load-balancing loss (Sec. 2.1).
+struct SwitchConfig {
+    bool enabled = false;           // Default-off
+    float capacity_factor = 1.25f;  // C = ceil((T / N) * capacity_factor)
+    float aux_loss_alpha = 0.01f;   // Auxiliary load-balancing loss weight
+};
+
+struct SwitchRoutingResult {
+    std::vector<uint32_t> expert_ids; // Top-1 expert per token
+    std::vector<float> gate_weights;  // Raw softmax prob p_i(x) (0.0f if dropped)
+    std::vector<bool> dropped;        // True if expert capacity C was exceeded
+    uint32_t expert_capacity = 0;     // Computed capacity C
+    float aux_loss = 0.0f;            // alpha * N * sum(f_i * P_i)
+};
+
 class MoEExpertRouter {
 public:
     MoEExpertRouter(uint32_t num_experts = 90, uint32_t top_k = 8, std::shared_ptr<MemoryTierManager> tier_mgr = nullptr);
@@ -52,6 +68,14 @@ public:
         const float* W_r,
         size_t d_model,
         const DeepSeekMoEConfig& cfg = DeepSeekMoEConfig{}
+    );
+
+    // Switch Transformers (arXiv:2101.03961, manifest id 93, Bucket 4):
+    // Top-1 routing with capacity factor and auxiliary load-balancing loss.
+    SwitchRoutingResult route_switch_batch(
+        const float* gate_logits,
+        size_t batch_size,
+        const SwitchConfig& cfg = SwitchConfig{}
     );
 
     // Stream the required experts into Tier 0 active buffers, keeping inactive ones in Tier 1 RAM

@@ -11,5 +11,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 71 | EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty | [2401.15077](https://arxiv.org/abs/2401.15077) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_eagle_draft.cpp` | full |
 | 91 | Mixtral of Experts | [2401.04088](https://arxiv.org/abs/2401.04088) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_mixtral_routing.cpp` | full |
 | 92 | DeepSeekMoE: Towards Ultimate Expert Specialization in Mixture-of-Experts Language Models | [2401.06066](https://arxiv.org/abs/2401.06066) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_deepseek_moe_routing.cpp` | full |
+| 93 | Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity | [2101.03961](https://arxiv.org/abs/2101.03961) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_switch_routing.cpp` | full |
 
-manifest papers implemented: 7 / 200
+manifest papers implemented: 8 / 200
