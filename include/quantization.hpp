@@ -143,6 +143,13 @@ struct BtcLlmConfig {
     size_t block_size = 4;   // Block size for sub-1-bit codebook lookup
 };
 
+// WINDQuant (arXiv:2605.26660, manifest id 61, Bucket 2):
+// Global mixed-precision bitwidth allocation ({2, 4, 8}-bit) under avg_bits budget (Sec. 3).
+struct WINDQuantConfig {
+    bool enabled = false;    // Default-off
+    float avg_bits = 4.0f;   // Global average bitwidth budget
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -372,6 +379,13 @@ public:
         const std::vector<float>& w,
         const std::vector<std::vector<float>>& binary_codebook,
         const BtcLlmConfig& cfg
+    );
+
+    // WINDQuant (arXiv:2605.26660, manifest id 61, Bucket 2):
+    // Allocate {2, 4, 8}-bit precision per layer within global avg_bits budget.
+    static std::vector<int> windquant_allocate_layer_bits(
+        const std::vector<float>& layer_sensitivities,
+        const WINDQuantConfig& cfg
     );
 };
 

@@ -1529,4 +1529,42 @@ std::vector<float> QuantizationKernel::btc_sub1bit_quantize(
     return out;
 }
 
+// ============================================================================
+// WINDQuant (arXiv:2605.26660, manifest id 61, Bucket 2):
+// Global mixed-precision bitwidth allocation ({2, 4, 8}-bit) under avg_bits budget (Sec. 3).
+// ============================================================================
+std::vector<int> QuantizationKernel::windquant_allocate_layer_bits(
+    const std::vector<float>& layer_sensitivities,
+    const WINDQuantConfig& cfg
+) {
+    const size_t L = layer_sensitivities.size();
+    if (!cfg.enabled || L == 0) {
+        return {};
+    }
+    std::vector<int> bits(L, 2);
+    size_t budget = static_cast<size_t>(std::floor(cfg.avg_bits * static_cast<float>(L)));
+    size_t used = 2 * L;
+
+    std::vector<std::pair<float, size_t>> ranked;
+    ranked.reserve(L);
+    for (size_t l = 0; l < L; ++l) ranked.emplace_back(layer_sensitivities[l], l);
+    std::sort(ranked.begin(), ranked.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    // Upgrade top layers 2 -> 4 (+2 bits), then 4 -> 8 (+4 bits)
+    for (const auto& r : ranked) {
+        if (used + 2 <= budget) {
+            bits[r.second] = 4;
+            used += 2;
+        }
+    }
+    for (const auto& r : ranked) {
+        if (bits[r.second] == 4 && used + 4 <= budget) {
+            bits[r.second] = 8;
+            used += 4;
+        }
+    }
+    return bits;
+}
+
 } // namespace nexus

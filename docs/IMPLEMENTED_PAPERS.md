@@ -97,5 +97,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 64 | MosaicQuant: Inlier-Outlier Disaggregation for Unified 4-Bit LLM Quantization | [2606.15652](https://arxiv.org/abs/2606.15652) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_mosaic_quant.cpp` | full |
 | 58 | SpectrumQuant: Spectrum Alignment for LLM Quantization | [2610.20303](https://arxiv.org/abs/2610.20303) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_spectrum_quant.cpp` | full |
 | 62 | BTC-LLM: Efficient Sub-1-Bit LLM Quantization via Learnable Transformation and Binary Codebook | [2506.12040](https://arxiv.org/abs/2506.12040) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_btc_sub1bit.cpp` | full |
+| 61 | WINDQuant: Weight-Informed Neural Decision-Making for Global Mixed-Precision LLM Quantization | [2605.26660](https://arxiv.org/abs/2605.26660) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_windquant.cpp` | full |
 
-manifest papers implemented: 93 / 200
+manifest papers implemented: 94 / 200
