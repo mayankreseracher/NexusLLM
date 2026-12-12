@@ -688,4 +688,20 @@ size_t multilingual_spec_length(const std::string& language, const MultilingualS
     return std::max<size_t>(1, len);
 }
 
+
+// ============================================================================
+// Relaxed Speculative Acceptance (arXiv:2607.08690, id 88, Bucket 3)
+// ============================================================================
+bool relaxed_spec_accept(
+    const std::vector<float>& target_probs,
+    size_t draft_token,
+    const RelaxedSpecConfig& cfg
+) {
+    if (target_probs.empty() || draft_token >= target_probs.size()) return false;
+    float pmax = 0.0f;
+    for (float p : target_probs) pmax = std::max(pmax, p);
+    const float beta = cfg.enabled ? cfg.beta : 1.0f;
+    return target_probs[draft_token] >= beta * pmax;
+}
+
 } // namespace nexus

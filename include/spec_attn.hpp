@@ -413,4 +413,19 @@ struct MultilingualSpecConfig {
 
 size_t multilingual_spec_length(const std::string& language, const MultilingualSpecConfig& cfg);
 
+
+// Training-Free Relaxed Speculative Decoding (arXiv:2607.08690, manifest id 88, Bucket 3):
+// Relaxed acceptance: accept the draft token when its target probability is
+// at least beta times the target maximum (beta=1 recovers strict greedy) (Sec. 3).
+struct RelaxedSpecConfig {
+    bool enabled = false;              // Default-off
+    float beta = 0.5f;
+};
+
+bool relaxed_spec_accept(
+    const std::vector<float>& target_probs,
+    size_t draft_token,
+    const RelaxedSpecConfig& cfg
+);
+
 } // namespace nexus
