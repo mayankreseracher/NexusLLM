@@ -119,5 +119,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 119 | Two Birds, One Pass: Unified Prefill and Decode Routing for PD-Disaggregated LLM Serving | [2612.14893](https://arxiv.org/abs/2612.14893) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_unified_pd_routing.py` | full |
 | 124 | Analytical Power-Aware Provisioning for Prefill-Decode Disaggregated AI Inference | [2609.24639](https://arxiv.org/abs/2609.24639) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_power_aware_provisioning.py` | full |
 | 125 | DUET: Disaggregated Hybrid Mamba-Transformer LLMs with Prefill and Decode-Specific Packages | [2603.15530](https://arxiv.org/abs/2603.15530) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_duet_layer_placement.py` | full |
+| 126 | PDD: Unleashing Economical and Flexible Heterogeneous LLM Inference via Cross-Datacenter Prefill-Decode Disaggregation | [2609.13161](https://arxiv.org/abs/2609.13161) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_pdd_datacenter_placement.py` | full |
 
-manifest papers implemented: 115 / 200
+manifest papers implemented: 116 / 200

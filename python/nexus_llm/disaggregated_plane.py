@@ -681,3 +681,26 @@ class DuetLayerPlacer:
                 out.append("DECODE_NODE")
         return out
 
+
+
+class PddConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class PddDatacenterPlacer:
+    """Cross-datacenter heterogeneous placement (PDD): pick the datacenter
+    minimizing compute latency plus KV transfer latency (Sec. 3)."""
+    def __init__(self, cfg: PddConfig | None = None):
+        self.cfg = cfg or PddConfig()
+
+    def place(self, compute_s_by_dc: Dict[str, float], transfer_s_by_dc: Dict[str, float]) -> str | None:
+        if not self.cfg.enabled:
+            return None
+        best, best_cost = None, None
+        for dc, c in compute_s_by_dc.items():
+            cost = c + transfer_s_by_dc.get(dc, float("inf"))
+            if best_cost is None or cost < best_cost:
+                best, best_cost = dc, cost
+        return best
+
