@@ -1178,4 +1178,19 @@ struct RegisterBlockConfig {
 
 size_t register_block_rows(size_t head_dim, const RegisterBlockConfig& cfg);
 
+
+// Cachemir: Fully Homomorphic Encrypted Inference (arXiv:2602.11470, manifest id 8, Bucket 1):
+// Packed homomorphic addition of ciphertexts modulo q (slot-wise), the
+// arithmetic substrate of encrypted generative inference (Sec. 3).
+struct CachemirConfig {
+    bool enabled = false;  // Default-off
+    int64_t modulus = 65537;  // Plaintext/ciphertext slot modulus q
+};
+
+std::vector<int64_t> cachemir_homomorphic_add(
+    const std::vector<int64_t>& a,
+    const std::vector<int64_t>& b,
+    const CachemirConfig& cfg
+);
+
 } // namespace nexus

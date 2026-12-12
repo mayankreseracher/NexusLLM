@@ -2137,4 +2137,25 @@ size_t register_block_rows(size_t head_dim, const RegisterBlockConfig& cfg) {
     return std::max<size_t>(1, cfg.register_budget_floats / per_row);
 }
 
+
+// ============================================================================
+// Cachemir Homomorphic Packed Addition (arXiv:2602.11470, id 8, Bucket 1)
+// ============================================================================
+std::vector<int64_t> cachemir_homomorphic_add(
+    const std::vector<int64_t>& a,
+    const std::vector<int64_t>& b,
+    const CachemirConfig& cfg
+) {
+    if (!cfg.enabled) return a;
+    const int64_t q = (cfg.modulus > 0) ? cfg.modulus : 65537;
+    std::vector<int64_t> out(a.size());
+    for (size_t i = 0; i < a.size(); ++i) {
+        const int64_t bv = (i < b.size()) ? b[i] : 0;
+        int64_t v = (a[i] + bv) % q;
+        if (v < 0) v += q;
+        out[i] = v;
+    }
+    return out;
+}
+
 } // namespace nexus
