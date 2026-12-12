@@ -112,6 +112,35 @@ class DistServePlanner:
                 }
         return best
 
+
+# ============================================================================
+# Unified PD Aggregation/Disaggregation (arXiv:2508.01989, manifest id 122, Bucket 5):
+# Adaptive switching between aggregated and disaggregated PD serving (Sec. 3).
+# ============================================================================
+class UnifiedPDConfig:
+    def __init__(self, enabled: bool = False, interference_factor: float = 0.3):
+        self.enabled = enabled
+        self.interference_factor = interference_factor
+
+
+class UnifiedPDScheduler:
+    def __init__(self, cfg: UnifiedPDConfig | None = None):
+        self.cfg = cfg or UnifiedPDConfig()
+
+    def select_mode(
+        self,
+        avg_prompt_len: int,
+        avg_decode_len: int,
+        kv_transfer_ms: float,
+    ) -> str | None:
+        if not self.cfg.enabled:
+            return None
+        # Colocated/aggregated penalty scales with prompt/decode interference
+        agg_cost = avg_prompt_len * 0.1 + avg_decode_len * (1.0 + self.cfg.interference_factor)
+        # Disaggregated eliminates interference but pays kv_transfer_ms
+        disagg_cost = avg_prompt_len * 0.05 + avg_decode_len * 1.0 + kv_transfer_ms
+        return "DISAGGREGATED" if disagg_cost < agg_cost else "AGGREGATED"
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,

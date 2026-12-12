@@ -56,5 +56,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 41 | MEDA: Dynamic KV Cache Allocation for Efficient Multimodal Long-Context Inference | [2502.17599](https://arxiv.org/abs/2502.17599) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_meda_allocation.cpp` | full |
 | 36 | SpindleKV: A Novel KV Cache Reduction Method Balancing Both Shallow and Deep Layers | [2507.06517](https://arxiv.org/abs/2507.06517) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_spindlekV.cpp` | full |
 | 34 | EVICPRESS: Joint KV-Cache Compression and Eviction for Efficient LLM Serving | [2512.14946](https://arxiv.org/abs/2512.14946) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_evicpress.cpp` | full |
+| 122 | Prefill-Decode Aggregation or Disaggregation? Unifying Both for Goodput-Optimized LLM Serving | [2508.01989](https://arxiv.org/abs/2508.01989) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_unified_pd_scheduler.py` | full |
 
-manifest papers implemented: 52 / 200
+manifest papers implemented: 53 / 200
