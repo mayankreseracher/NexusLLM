@@ -1961,4 +1961,18 @@ std::vector<float> flashd_hidden_normalize(
     return out;
 }
 
+
+// ============================================================================
+// SystolicAttention Steps (arXiv:2507.11331, id 189, Bucket 8)
+// ============================================================================
+size_t systolic_mac_steps(size_t rows, size_t inner, size_t cols, const SystolicConfig& cfg) {
+    if (!cfg.enabled || rows == 0 || inner == 0 || cols == 0) return 0;
+    return rows + cols + inner - 2;
+}
+
+size_t systolic_attention_flops(size_t seq, size_t dim, const SystolicConfig& cfg) {
+    if (!cfg.enabled) return 0;
+    return 4 * seq * seq * dim;  // QK^T and PV, multiply-add counted as 2 flops each
+}
+
 } // namespace nexus

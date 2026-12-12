@@ -193,5 +193,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 185 | Attention Is All You Need | [1706.03762](https://arxiv.org/abs/1706.03762) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_scaled_dot_product_attention.cpp` | full |
 | 187 | FlashAttention for Scalable Vector Architectures | [2608.18656](https://arxiv.org/abs/2608.18656) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_flashattention_vector_tiles.cpp` | full |
 | 188 | FLASH-D: FlashAttention with Hidden Softmax Division | [2505.14201](https://arxiv.org/abs/2505.14201) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_flashd_hidden_division.cpp` | full |
+| 189 | SystolicAttention: Fusing FlashAttention within a Single Systolic Array | [2507.11331](https://arxiv.org/abs/2507.11331) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_systolic_attention.cpp` | full |
 
-manifest papers implemented: 189 / 200
+manifest papers implemented: 190 / 200

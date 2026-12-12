@@ -1050,4 +1050,17 @@ std::vector<float> flashd_hidden_normalize(
     const FlashDConfig& cfg
 );
 
+
+// SystolicAttention: Fusing FlashAttention in a Systolic Array
+// (arXiv:2507.11331, manifest id 189, Bucket 8):
+// Wavefront systolic step count for a rows x inner by inner x cols
+// multiply-accumulate tile: rows + cols + inner - 2 cycles (Sec. 3).
+struct SystolicConfig {
+    bool enabled = false;  // Default-off
+};
+
+size_t systolic_mac_steps(size_t rows, size_t inner, size_t cols, const SystolicConfig& cfg);
+
+size_t systolic_attention_flops(size_t seq, size_t dim, const SystolicConfig& cfg);
+
 } // namespace nexus
