@@ -208,6 +208,29 @@ class FluidPDElasticController:
             return (n_prefill - 1, n_decode + 1)
         return (n_prefill, n_decode)
 
+
+# ============================================================================
+# Callo (arXiv:2611.18459, manifest id 129, Bucket 5):
+# Speculative decoding on invalidated KV under PD disaggregation (Sec. 3).
+# ============================================================================
+class CalloConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class CalloRecoveryRouter:
+    def __init__(self, cfg: CalloConfig | None = None):
+        self.cfg = cfg or CalloConfig()
+
+    def route_turn(self, kv_valid: bool, has_stale_kv: bool) -> str | None:
+        if not self.cfg.enabled:
+            return None
+        if kv_valid:
+            return "DIRECT_DECODE"
+        if has_stale_kv:
+            return "SPEC_ON_STALE_KV"
+        return "FULL_PREFILL"
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,
