@@ -1715,4 +1715,45 @@ std::vector<float> babai_nearest_plane_quantize(
     return q;
 }
 
+// ============================================================================
+// REAL-Q: E2E LLM Quantization via Dynamic Gradient Descent (arXiv:2609.00049, manifest id 55, Bucket 2):
+// Dynamic gradient-descent optimization of quantization scale factor.
+// ============================================================================
+float realq_optimize_scale(
+    const std::vector<float>& w,
+    const RealQConfig& cfg
+) {
+    if (!cfg.enabled || w.empty() || cfg.bits < 2 || cfg.bits > 8) {
+        return 0.0f;
+    }
+    float max_abs = 1e-8f;
+    for (float v : w) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    float s = max_abs / static_cast<float>(qmax);
+
+    auto mse_fn = [&](float scale) {
+        double err = 0.0;
+        for (float v : w) {
+            float q = std::round(v / scale);
+            q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+            double d = static_cast<double>(q * scale - v);
+            err += d * d;
+        }
+        return static_cast<float>(err / static_cast<double>(w.size()));
+    };
+
+    const float s0 = s;
+    const float eps = std::max(1e-5f, s * 1e-3f);
+    for (size_t step = 0; step < cfg.steps; ++step) {
+        float l_plus = mse_fn(s + eps);
+        float l_minus = mse_fn(std::max(1e-6f, s - eps));
+        float grad = (l_plus - l_minus) / (2.0f * eps);
+        s = std::max(1e-6f, s - cfg.lr * grad);
+    }
+    // Piecewise-constant MSE (rounding) can make finite-difference GD stall or
+    // overshoot; never return a scale worse than the max-abs initialization.
+    if (mse_fn(s) > mse_fn(s0)) s = s0;
+    return s;
+}
+
 } // namespace nexus

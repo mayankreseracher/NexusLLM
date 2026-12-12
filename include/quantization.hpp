@@ -595,4 +595,18 @@ std::vector<float> babai_nearest_plane_quantize(
     const BabaiGPTQConfig& cfg
 );
 
+// REAL-Q: E2E LLM Quantization via Dynamic Gradient Descent (arXiv:2609.00049, manifest id 55, Bucket 2):
+// Dynamic gradient-descent optimization of quantization scale factor.
+struct RealQConfig {
+    bool enabled = false;  // Default-off
+    int bits = 4;          // Symmetric bitwidth in [2, 8]
+    float lr = 0.05f;      // Gradient descent learning rate
+    size_t steps = 20;     // Optimization steps
+};
+
+float realq_optimize_scale(
+    const std::vector<float>& w,
+    const RealQConfig& cfg
+);
+
 } // namespace nexus
