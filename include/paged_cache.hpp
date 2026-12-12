@@ -998,4 +998,21 @@ struct MegatronPartitionConfig {
 
 std::vector<size_t> megatron_column_partition(size_t hidden, const MegatronPartitionConfig& cfg);
 
+
+// Attention Is All You Need: scaled dot-product attention
+// (arXiv:1706.03762, manifest id 185, Bucket 8):
+// softmax(QK^T/sqrt(d))V computed row-wise over flat [n x d] matrices (Sec. 3.2.1).
+struct ScaledDotProductConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> scaled_dot_product_attention(
+    const std::vector<float>& Q,
+    const std::vector<float>& K,
+    const std::vector<float>& V,
+    size_t n,
+    size_t d,
+    const ScaledDotProductConfig& cfg
+);
+
 } // namespace nexus

@@ -1857,4 +1857,38 @@ std::vector<size_t> megatron_column_partition(size_t hidden, const MegatronParti
     return out;
 }
 
+
+// ============================================================================
+// Scaled Dot-Product Attention (arXiv:1706.03762, id 185, Bucket 8)
+// ============================================================================
+std::vector<float> scaled_dot_product_attention(
+    const std::vector<float>& Q,
+    const std::vector<float>& K,
+    const std::vector<float>& V,
+    size_t n,
+    size_t d,
+    const ScaledDotProductConfig& cfg
+) {
+    std::vector<float> out(n * d, 0.0f);
+    if (!cfg.enabled || d == 0 || Q.size() != n * d || K.size() != n * d || V.size() != n * d) return out;
+    const float scale = 1.0f / std::sqrt(static_cast<float>(d));
+    for (size_t i = 0; i < n; ++i) {
+        float mx = -1e30f;
+        std::vector<float> scores(n);
+        for (size_t j = 0; j < n; ++j) {
+            float s = 0.0f;
+            for (size_t c = 0; c < d; ++c) s += Q[i * d + c] * K[j * d + c];
+            scores[j] = s * scale;
+            mx = std::max(mx, scores[j]);
+        }
+        double denom = 0.0;
+        for (size_t j = 0; j < n; ++j) { scores[j] = std::exp(scores[j] - mx); denom += scores[j]; }
+        for (size_t j = 0; j < n; ++j) {
+            const float w = static_cast<float>(scores[j] / denom);
+            for (size_t c = 0; c < d; ++c) out[i * d + c] += w * V[j * d + c];
+        }
+    }
+    return out;
+}
+
 } // namespace nexus
