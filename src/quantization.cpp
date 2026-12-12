@@ -1877,4 +1877,22 @@ std::vector<std::vector<int>> sbvr_bitplanes(
     return planes;
 }
 
+
+// ============================================================================
+// Activation Denoising (arXiv:2610.07522, id 65, Bucket 2)
+// ============================================================================
+std::vector<float> activation_denoise(
+    const std::vector<float>& x,
+    const ActivationDenoiseConfig& cfg
+) {
+    if (!cfg.enabled) return x;
+    std::vector<float> out(x.size());
+    for (size_t i = 0; i < x.size(); ++i) {
+        const float a = std::fabs(x[i]);
+        const float shrunk = std::max(0.0f, a - cfg.noise_sigma);
+        out[i] = (x[i] < 0.0f) ? -shrunk : shrunk;
+    }
+    return out;
+}
+
 } // namespace nexus

@@ -675,4 +675,19 @@ std::vector<std::vector<int>> sbvr_bitplanes(
     const SbvrConfig& cfg
 );
 
+
+// Activation Denoising: A Robustness View on Parallel vs Sequential
+// Quantization (arXiv:2610.07522, manifest id 65, Bucket 2):
+// Soft-threshold denoising of activations removes sub-noise magnitudes
+// before quantization (Sec. 3).
+struct ActivationDenoiseConfig {
+    bool enabled = false;  // Default-off
+    float noise_sigma = 0.1f;
+};
+
+std::vector<float> activation_denoise(
+    const std::vector<float>& x,
+    const ActivationDenoiseConfig& cfg
+);
+
 } // namespace nexus
