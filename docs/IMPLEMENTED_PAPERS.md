@@ -199,5 +199,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 192 | Vectorized FlashAttention with Low-cost Exponential Computation in RISC-V Vector Processors | [2510.06834](https://arxiv.org/abs/2510.06834) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_vector_exp_approx.cpp` | full |
 | 193 | Rank-Factorized Implicit Neural Bias: Scaling Super-Resolution Transformer with FlashAttention | [2603.06738](https://arxiv.org/abs/2603.06738) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_rank_factorized_projection.cpp` | full |
 | 195 | H-FA: A Hybrid Floating-Point and Logarithmic Approach to Hardware Accelerated FlashAttention | [2511.00295](https://arxiv.org/abs/2511.00295) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_hybrid_float_log_exp.cpp` | full |
+| 196 | FlashAttention on a Napkin: A Diagrammatic Approach to Deep Learning IO-Awareness | [2412.03317](https://arxiv.org/abs/2412.03317) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_flashattention_io_cost.cpp` | full |
 
-manifest papers implemented: 195 / 200
+manifest papers implemented: 196 / 200

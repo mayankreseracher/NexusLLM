@@ -2073,4 +2073,22 @@ float hybrid_exp(float x, const HybridExpConfig& cfg) {
     return static_cast<float>(std::ldexp(1.0 + frac * 0.6931471805599453, static_cast<int>(fl)));
 }
 
+
+// ============================================================================
+// FlashAttention IO Cost Model (arXiv:2412.03317, id 196, Bucket 8)
+// ============================================================================
+size_t flashattention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg) {
+    if (!cfg.enabled || seq == 0 || dim == 0) return 0;
+    const size_t tiles = (seq + cfg.tile_cols - 1) / cfg.tile_cols;
+    // Q,K,V,O each read/written once per tile pass over K/V:
+    // traffic ~ (2*seq*dim + tiles*2*seq*dim) elements * 4 bytes.
+    return (2 * seq * dim + tiles * 2 * seq * dim) * 4;
+}
+
+size_t naive_attention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg) {
+    if (!cfg.enabled || seq == 0 || dim == 0) return 0;
+    // Materializes S and P matrices: 2*seq*seq extra elements.
+    return (4 * seq * dim + 2 * seq * seq) * 4;
+}
+
 } // namespace nexus

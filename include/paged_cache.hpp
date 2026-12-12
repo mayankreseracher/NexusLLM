@@ -1128,4 +1128,17 @@ struct HybridExpConfig {
 
 float hybrid_exp(float x, const HybridExpConfig& cfg);
 
+
+// FlashAttention on a Napkin: IO-Awareness (arXiv:2412.03317, manifest id 196, Bucket 8):
+// Napkin IO model: tiled FA HBM traffic vs naive materialized-attention
+// traffic in bytes (fp32 elements) (Sec. 3).
+struct FlashIoConfig {
+    bool enabled = false;  // Default-off
+    size_t tile_cols = 64;
+};
+
+size_t flashattention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg);
+
+size_t naive_attention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg);
+
 } // namespace nexus
