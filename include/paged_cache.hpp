@@ -912,4 +912,18 @@ private:
     size_t write_cursor_ = 0;
 };
 
+// KV Cache Translation across Heterogeneous Large Language Models (arXiv:2607.28979, manifest id 13, Bucket 1):
+// Linear cross-model KV cache projection between heterogeneous head/hidden dimensions.
+struct KVCacheTranslationConfig {
+    bool enabled = false;  // Default-off
+    size_t src_dim = 64;
+    size_t dst_dim = 64;
+};
+
+std::vector<float> translate_kv_cache_linear(
+    const std::vector<float>& src_kv,
+    const std::vector<float>& proj_matrix,
+    const KVCacheTranslationConfig& cfg
+);
+
 } // namespace nexus

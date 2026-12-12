@@ -1686,4 +1686,35 @@ bool BoundedKVRingBuffer::append_token(int32_t token_id) {
     return true;
 }
 
+// ============================================================================
+// KV Cache Translation across Heterogeneous Large Language Models (arXiv:2607.28979, manifest id 13, Bucket 1):
+// Linear cross-model KV cache projection between heterogeneous head/hidden dimensions.
+// ============================================================================
+std::vector<float> translate_kv_cache_linear(
+    const std::vector<float>& src_kv,
+    const std::vector<float>& proj_matrix,
+    const KVCacheTranslationConfig& cfg
+) {
+    if (!cfg.enabled || src_kv.empty() || cfg.src_dim == 0 || cfg.dst_dim == 0 ||
+        src_kv.size() % cfg.src_dim != 0 ||
+        proj_matrix.size() != cfg.dst_dim * cfg.src_dim) {
+        return {};
+    }
+    const size_t num_tokens = src_kv.size() / cfg.src_dim;
+    std::vector<float> dst_kv(num_tokens * cfg.dst_dim, 0.0f);
+    for (size_t t = 0; t < num_tokens; ++t) {
+        const float* x = &src_kv[t * cfg.src_dim];
+        float* y = &dst_kv[t * cfg.dst_dim];
+        for (size_t d = 0; d < cfg.dst_dim; ++d) {
+            const float* w_row = &proj_matrix[d * cfg.src_dim];
+            float acc = 0.0f;
+            for (size_t s = 0; s < cfg.src_dim; ++s) {
+                acc += w_row[s] * x[s];
+            }
+            y[d] = acc;
+        }
+    }
+    return dst_kv;
+}
+
 } // namespace nexus
