@@ -1597,4 +1597,24 @@ std::vector<float> sgdkv_compress_segment(
     return out;
 }
 
+// ============================================================================
+// BanaServe (arXiv:2510.13223, manifest id 4, Bucket 1):
+// Unified KV cache load balancing via dynamic migration (Sec. 3).
+// ============================================================================
+size_t banaserve_compute_migration(
+    const std::vector<size_t>& node_used_blocks,
+    size_t node_capacity,
+    const BanaServeConfig& cfg
+) {
+    if (!cfg.enabled || node_used_blocks.size() < 2 || node_capacity == 0) {
+        return 0;
+    }
+    auto [min_it, max_it] = std::minmax_element(node_used_blocks.begin(), node_used_blocks.end());
+    const float imbalance = static_cast<float>(*max_it - *min_it) / static_cast<float>(node_capacity);
+    if (imbalance <= cfg.imbalance_threshold) {
+        return 0;
+    }
+    return (*max_it - *min_it) / 2;
+}
+
 } // namespace nexus
