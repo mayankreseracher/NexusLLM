@@ -370,6 +370,32 @@ class SLOResourceAllocator:
         n_d = max(1, math.ceil(arrival_rps * (decode_tokens * tpot_ms / 1000.0)))
         return (n_p, n_d)
 
+
+# ============================================================================
+# PrefillShare (arXiv:2602.12029, manifest id 128, Bucket 5):
+# Shared prefill KV reuse across multi-LLM disaggregated serving (Sec. 3).
+# ============================================================================
+class PrefillShareConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class PrefillShareRegistry:
+    def __init__(self, cfg: PrefillShareConfig | None = None):
+        self.cfg = cfg or PrefillShareConfig()
+        self._cache: Dict[tuple, Any] = {}
+
+    def register_prefill(self, context_hash: str, model_family: str, kv_handle: Any) -> bool:
+        if not self.cfg.enabled:
+            return False
+        self._cache[(context_hash, model_family)] = kv_handle
+        return True
+
+    def lookup_shared_prefill(self, context_hash: str, model_family: str) -> Any | None:
+        if not self.cfg.enabled:
+            return None
+        return self._cache.get((context_hash, model_family))
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,

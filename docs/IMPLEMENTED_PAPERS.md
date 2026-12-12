@@ -83,5 +83,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 172 | Cross-Model Autoscaling for Shared LLM Serving | [2609.29160](https://arxiv.org/abs/2609.29160) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_cross_model_autoscaler.py` | full |
 | 26 | VisCache: Visual KV Cache Pruning for Efficient Vision Large Language Model Inference | [2608.24063](https://arxiv.org/abs/2608.24063) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_viscache.cpp` | full |
 | 25 | SGD-KV: Summarization Guided KV Cache Compression | [2609.03235](https://arxiv.org/abs/2609.03235) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_sgdkv.cpp` | full |
+| 128 | PrefillShare: A Shared Prefill Module for KV Reuse in Multi-LLM Disaggregated Serving | [2602.12029](https://arxiv.org/abs/2602.12029) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_prefillshare.py` | full |
 
-manifest papers implemented: 79 / 200
+manifest papers implemented: 80 / 200
