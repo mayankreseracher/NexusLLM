@@ -326,4 +326,45 @@ SpeculativeSamplingResult SpeculativeSampler::verify_and_sample(
     return res;
 }
 
+// ============================================================================
+// Online Speculative Decoding (arXiv:2310.07177, manifest id 83, Bucket 3):
+// Online KL-divergence distillation update of draft logits toward target distribution (Sec. 3).
+// ============================================================================
+OnlineSpeculativeUpdater::OnlineSpeculativeUpdater(const OnlineSpeculativeConfig& cfg) : cfg_(cfg) {}
+
+float OnlineSpeculativeUpdater::update_draft_logits(
+    std::vector<float>& draft_logits,
+    const std::vector<float>& target_probs
+) const {
+    if (!cfg_.enabled || draft_logits.empty() || draft_logits.size() != target_probs.size()) {
+        return 0.0f;
+    }
+    const size_t V = draft_logits.size();
+    auto compute_softmax = [&](const std::vector<float>& logits) {
+        float m = *std::max_element(logits.begin(), logits.end());
+        std::vector<float> q(V, 0.0f);
+        float s = 0.0f;
+        for (size_t i = 0; i < V; ++i) {
+            q[i] = std::exp(logits[i] - m);
+            s += q[i];
+        }
+        for (size_t i = 0; i < V; ++i) q[i] /= s;
+        return q;
+    };
+
+    auto q = compute_softmax(draft_logits);
+    for (size_t i = 0; i < V; ++i) {
+        draft_logits[i] -= cfg_.lr * (q[i] - target_probs[i]);
+    }
+
+    auto q_new = compute_softmax(draft_logits);
+    float kl = 0.0f;
+    for (size_t i = 0; i < V; ++i) {
+        if (target_probs[i] > 1e-8f && q_new[i] > 1e-8f) {
+            kl += target_probs[i] * std::log(target_probs[i] / q_new[i]);
+        }
+    }
+    return kl;
+}
+
 } // namespace nexus

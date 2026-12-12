@@ -161,4 +161,27 @@ private:
     SpeculativeSamplingConfig cfg_;
 };
 
+// Online Speculative Decoding (arXiv:2310.07177, manifest id 83, Bucket 3):
+// Online KL-divergence distillation update of draft logits toward target distribution (Sec. 3).
+struct OnlineSpeculativeConfig {
+    bool enabled = false;  // Default-off
+    float lr = 0.1f;       // Online distillation step size
+};
+
+class OnlineSpeculativeUpdater {
+public:
+    explicit OnlineSpeculativeUpdater(const OnlineSpeculativeConfig& cfg = OnlineSpeculativeConfig{});
+
+    // Update `draft_logits` in-place via KL(p_target || q_draft) gradient step:
+    //   z_draft -= lr * (softmax(z_draft) - p_target)
+    // Returns post-update KL divergence.
+    float update_draft_logits(
+        std::vector<float>& draft_logits,
+        const std::vector<float>& target_probs
+    ) const;
+
+private:
+    OnlineSpeculativeConfig cfg_;
+};
+
 } // namespace nexus
