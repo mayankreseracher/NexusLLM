@@ -1667,4 +1667,23 @@ std::vector<size_t> select_recompute_boundary_tokens(
     return out;
 }
 
+// ============================================================================
+// Bounded-Cache Transformer (arXiv:2411.15785, manifest id 9, Bucket 1):
+// Predefined fixed-capacity KV cache ring buffer (Sec. 3).
+// ============================================================================
+BoundedKVRingBuffer::BoundedKVRingBuffer(const BoundedCacheConfig& cfg) : cfg_(cfg) {}
+
+bool BoundedKVRingBuffer::append_token(int32_t token_id) {
+    if (!cfg_.enabled || cfg_.max_capacity == 0) {
+        return false;
+    }
+    if (buffer_.size() < cfg_.max_capacity) {
+        buffer_.push_back(token_id);
+    } else {
+        buffer_[write_cursor_] = token_id;
+        write_cursor_ = (write_cursor_ + 1) % cfg_.max_capacity;
+    }
+    return true;
+}
+
 } // namespace nexus
