@@ -72,5 +72,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 166 | ScaleLLM: A Resource-Frugal LLM Serving Framework by Optimizing End-to-End Efficiency | [2408.00008](https://arxiv.org/abs/2408.00008) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_scalellm_router.py` | full |
 | 80 | Speculative Speculative Decoding | [2603.03251](https://arxiv.org/abs/2603.03251) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_spec_spec_decoding.cpp` | full |
 | 77 | Component-Aware Self-Speculative Decoding in Hybrid Language Models | [2605.01106](https://arxiv.org/abs/2605.01106) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_hybrid_self_spec.cpp` | full |
+| 74 | Hybrid Spark: Adaptive Speculative Decoding That Lets the Content Choose the Drafter | [2611.05611](https://arxiv.org/abs/2611.05611) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_hybrid_spark.cpp` | full |
 
-manifest papers implemented: 68 / 200
+manifest papers implemented: 69 / 200

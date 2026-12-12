@@ -309,4 +309,16 @@ std::vector<size_t> hybrid_self_spec_draft_layers(
     const HybridSelfSpecConfig& cfg
 );
 
+// Hybrid Spark (arXiv:2611.05611, manifest id 74, Bucket 3):
+// Content-adaptive drafter selection based on token entropy (Sec. 3).
+struct HybridSparkConfig {
+    bool enabled = false;             // Default-off
+    float entropy_threshold = 1.5f;   // Threshold above which neural drafter is chosen
+};
+
+std::string hybrid_spark_select_drafter(
+    float content_entropy,
+    const HybridSparkConfig& cfg
+);
+
 } // namespace nexus
