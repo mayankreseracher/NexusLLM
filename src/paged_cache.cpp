@@ -896,4 +896,31 @@ std::vector<float> kvcar_decode(
     return out;
 }
 
+// ============================================================================
+// KVLink (arXiv:2502.16002, manifest id 7, Bucket 1):
+// RoPE-repositioned KV cache reuse at arbitrary position offsets (Sec. 3).
+// ============================================================================
+std::vector<float> kvlink_reposition_rope_key(
+    const std::vector<float>& key_vec,
+    int32_t delta_pos,
+    const KVLinkConfig& cfg
+) {
+    const size_t d = key_vec.size();
+    if (!cfg.enabled || d == 0 || (d % 2) != 0) {
+        return {};
+    }
+    std::vector<float> out(d, 0.0f);
+    for (size_t i = 0; i < d; i += 2) {
+        const float freq = 1.0f / std::pow(cfg.rope_base, static_cast<float>(i) / static_cast<float>(d));
+        const float angle = static_cast<float>(delta_pos) * freq;
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        const float x0 = key_vec[i];
+        const float x1 = key_vec[i + 1];
+        out[i]     = x0 * c - x1 * s;
+        out[i + 1] = x0 * s + x1 * c;
+    }
+    return out;
+}
+
 } // namespace nexus

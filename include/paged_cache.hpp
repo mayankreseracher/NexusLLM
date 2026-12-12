@@ -562,4 +562,17 @@ std::vector<float> kvcar_decode(
     const KVCARConfig& cfg
 );
 
+// KVLink (arXiv:2502.16002, manifest id 7, Bucket 1):
+// RoPE-repositioned KV cache reuse at arbitrary position offsets (Sec. 3).
+struct KVLinkConfig {
+    bool enabled = false;        // Default-off
+    float rope_base = 10000.0f;  // RoPE theta base
+};
+
+std::vector<float> kvlink_reposition_rope_key(
+    const std::vector<float>& key_vec,
+    int32_t delta_pos,
+    const KVLinkConfig& cfg
+);
+
 } // namespace nexus
