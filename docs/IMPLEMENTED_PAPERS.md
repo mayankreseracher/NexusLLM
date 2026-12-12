@@ -122,5 +122,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 126 | PDD: Unleashing Economical and Flexible Heterogeneous LLM Inference via Cross-Datacenter Prefill-Decode Disaggregation | [2609.13161](https://arxiv.org/abs/2609.13161) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_pdd_datacenter_placement.py` | full |
 | 127 | A Hybrid GPU and Processing-Near-Memory Architecture with Shared DRAM for Efficient Prefill-Decode Disaggregation | [2610.26131](https://arxiv.org/abs/2610.26131) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_gpu_pnm_sharing.py` | full |
 | 131 | Not All Prefills Are Equal: PPD Disaggregation for Multi-turn LLM Serving | [2603.13358](https://arxiv.org/abs/2603.13358) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_ppd_turn_ordering.py` | full |
+| 132 | Cronus: Efficient LLM inference on Heterogeneous GPU Clusters via Partially Disaggregated Prefill | [2509.17357](https://arxiv.org/abs/2509.17357) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_cronus_partial_split.py` | full |
 
-manifest papers implemented: 118 / 200
+manifest papers implemented: 119 / 200

@@ -744,3 +744,23 @@ class PpdTurnOrderer:
             return max(0, int(t.get("total_tokens", 0)) - int(t.get("cached_tokens", 0)))
         return sorted(range(len(turns)), key=lambda i: (incremental(turns[i]), i))
 
+
+
+class CronusConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class CronusPartialSplitPlanner:
+    """Partially disaggregated heterogeneous inference (Cronus): a contiguous
+    suffix of layers executes remotely; the split fraction bounds transfer (Sec. 3)."""
+    def __init__(self, cfg: CronusConfig | None = None):
+        self.cfg = cfg or CronusConfig()
+
+    def plan(self, num_layers: int, remote_fraction: float) -> List[bool] | None:
+        if not self.cfg.enabled:
+            return None
+        n_remote = int(round(max(0.0, min(1.0, remote_fraction)) * num_layers))
+        split = num_layers - n_remote
+        return [i >= split for i in range(num_layers)]
+
