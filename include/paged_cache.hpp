@@ -726,4 +726,16 @@ struct SpindleKVConfig {
 
 std::vector<size_t> spindlekV_allocate_budgets(const SpindleKVConfig& cfg);
 
+// EVICPRESS (arXiv:2512.14946, manifest id 34, Bucket 1):
+// Joint KV-cache compression (bitwidth) and eviction within a bit budget (Sec. 3).
+struct EvicPressConfig {
+    bool enabled = false;           // Default-off
+    size_t memory_budget_bits = 16; // Total bit budget per dim across tokens
+};
+
+std::vector<int> evicpress_joint_allocate(
+    const std::vector<float>& token_importance,
+    const EvicPressConfig& cfg
+);
+
 } // namespace nexus

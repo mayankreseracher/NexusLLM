@@ -1267,4 +1267,41 @@ std::vector<size_t> spindlekV_allocate_budgets(const SpindleKVConfig& cfg) {
     return budgets;
 }
 
+// ============================================================================
+// EVICPRESS (arXiv:2512.14946, manifest id 34, Bucket 1):
+// Joint KV-cache compression (bitwidth) and eviction within a bit budget (Sec. 3).
+// ============================================================================
+std::vector<int> evicpress_joint_allocate(
+    const std::vector<float>& token_importance,
+    const EvicPressConfig& cfg
+) {
+    const size_t n = token_importance.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    std::vector<std::pair<float, size_t>> ranked;
+    ranked.reserve(n);
+    for (size_t i = 0; i < n; ++i) ranked.emplace_back(token_importance[i], i);
+    std::sort(ranked.begin(), ranked.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    std::vector<int> bits_out(n, 0);
+    size_t rem = cfg.memory_budget_bits;
+    // First pass: assign 4-bit compressed tier to as many top tokens as fit
+    for (const auto& r : ranked) {
+        if (rem >= 4) {
+            bits_out[r.second] = 4;
+            rem -= 4;
+        }
+    }
+    // Second pass: upgrade highest-importance tokens from 4-bit to 16-bit (+12 bits)
+    for (const auto& r : ranked) {
+        if (bits_out[r.second] == 4 && rem >= 12) {
+            bits_out[r.second] = 16;
+            rem -= 12;
+        }
+    }
+    return bits_out;
+}
+
 } // namespace nexus
