@@ -646,4 +646,19 @@ std::vector<int> exploit_outlier_channel_bits(
     const ExploitOutlierConfig& cfg
 );
 
+
+// Training-Free Progressive LLM Quantization via Gaussian-Motivated
+// Residual-Sign (arXiv:2611.31089, manifest id 60, Bucket 2):
+// Progressively quantize the residual with sign steps scaled by mean
+// magnitude; each stage strictly reduces reconstruction error (Sec. 3).
+struct ProgressiveResidualConfig {
+    bool enabled = false;  // Default-off
+    size_t stages = 3;
+};
+
+std::vector<float> progressive_residual_sign_quantize(
+    const std::vector<float>& w,
+    const ProgressiveResidualConfig& cfg
+);
+
 } // namespace nexus

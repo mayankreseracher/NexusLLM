@@ -1825,4 +1825,30 @@ std::vector<int> exploit_outlier_channel_bits(
     return bits;
 }
 
+
+// ============================================================================
+// Progressive Residual-Sign Quantization (arXiv:2611.31089, id 60, Bucket 2)
+// ============================================================================
+std::vector<float> progressive_residual_sign_quantize(
+    const std::vector<float>& w,
+    const ProgressiveResidualConfig& cfg
+) {
+    if (!cfg.enabled) return w;
+    std::vector<float> approx(w.size(), 0.0f);
+    std::vector<float> residual = w;
+    for (size_t stage = 0; stage < cfg.stages; ++stage) {
+        double mean_abs = 0.0;
+        for (float r : residual) mean_abs += std::fabs(static_cast<double>(r));
+        mean_abs /= static_cast<double>(std::max<size_t>(1, residual.size()));
+        const float scale = static_cast<float>(mean_abs);
+        if (scale <= 0.0f) break;
+        for (size_t i = 0; i < residual.size(); ++i) {
+            const float step = (residual[i] >= 0.0f) ? scale : -scale;
+            approx[i] += step;
+            residual[i] = w[i] - approx[i];
+        }
+    }
+    return approx;
+}
+
 } // namespace nexus
