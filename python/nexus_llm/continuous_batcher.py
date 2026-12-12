@@ -621,3 +621,29 @@ class TropicalSloRouter:
             return None
         return max(feasible, key=lambda i: (worker_free_times[i], -i))
 
+
+
+import math as _math_burst
+
+
+class BurstGptConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class BurstGptCharacterizer:
+    """BurstGPT-style workload characterization: peak-to-mean ratio and
+    coefficient of variation over inter-arrival counts per window (Sec. 3)."""
+    def __init__(self, cfg: BurstGptConfig | None = None):
+        self.cfg = cfg or BurstGptConfig()
+
+    def characterize(self, counts_per_window: List[float]) -> Dict[str, Any] | None:
+        if not self.cfg.enabled or not counts_per_window:
+            return None
+        n = len(counts_per_window)
+        mean = sum(counts_per_window) / n
+        var = sum((c - mean) ** 2 for c in counts_per_window) / n
+        std = _math_burst.sqrt(var)
+        return {"mean": mean, "peak": max(counts_per_window), "peak_to_mean": (max(counts_per_window) / mean if mean > 0 else 0.0),
+                "cv": (std / mean if mean > 0 else 0.0)}
+
