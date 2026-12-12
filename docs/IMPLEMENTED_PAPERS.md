@@ -187,5 +187,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 151 | SF-Mamba: Rethinking State Space Model for Vision | [2603.16423](https://arxiv.org/abs/2603.16423) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_sfmamba_direction.cpp` | full |
 | 152 | Mamba-FSCIL: Dynamic Adaptation with Selective State Space Model for Few-Shot Class-Incremental Learning | [2407.06136](https://arxiv.org/abs/2407.06136) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambafscil_prototype.cpp` | full |
 | 153 | Mamba-Sea: A Mamba-based Framework with Global-to-Local Sequence Augmentation for Generalizable Medical Image Segmentation | [2504.17515](https://arxiv.org/abs/2504.17515) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambasea_multiscale.cpp` | full |
+| 154 | U-Shape Mamba: State Space Model for faster diffusion | [2504.13499](https://arxiv.org/abs/2504.13499) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_ushape_mamba_levels.cpp` | full |
 
-manifest papers implemented: 183 / 200
+manifest papers implemented: 184 / 200

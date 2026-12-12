@@ -269,4 +269,14 @@ std::vector<float> mambasea_multiscale_pool(
     const MambaSeaConfig& cfg
 );
 
+
+// U-Shape Mamba: SSM for Faster Diffusion (arXiv:2504.13499, manifest id 154, Bucket 6):
+// U-shaped scale path: token counts halve down to the bottleneck then
+// mirror back up, excluding the duplicated bottleneck (Sec. 3).
+struct UshapeMambaConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<size_t> ushape_mamba_levels(size_t num_tokens, const UshapeMambaConfig& cfg);
+
 } // namespace nexus

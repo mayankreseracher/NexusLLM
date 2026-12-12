@@ -492,4 +492,20 @@ std::vector<float> mambasea_multiscale_pool(
     return out;
 }
 
+
+// ============================================================================
+// U-Shape Mamba Levels (arXiv:2504.13499, id 154, Bucket 6)
+// ============================================================================
+std::vector<size_t> ushape_mamba_levels(size_t num_tokens, const UshapeMambaConfig& cfg) {
+    if (!cfg.enabled || num_tokens == 0) return {num_tokens};
+    std::vector<size_t> down;
+    for (size_t n = num_tokens;; n = (n + 1) / 2) {
+        down.push_back(n);
+        if (n <= 1) break;
+    }
+    std::vector<size_t> out = down;
+    for (size_t i = down.size() - 1; i-- > 0;) out.push_back(down[i]);
+    return out;
+}
+
 } // namespace nexus
