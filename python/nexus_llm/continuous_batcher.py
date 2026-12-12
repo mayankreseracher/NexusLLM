@@ -555,3 +555,24 @@ class ThoughtGraphTraverser:
             frontier.extend(children.get(nxt, []))
         return visited
 
+
+
+class KalypsoConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class KalypsoRelationalPlanner:
+    """Relational LLM serving (Kalypso): group requests by shared prefix via
+    an equi-join on prefix keys so one prefill can serve the whole group (Sec. 3)."""
+    def __init__(self, cfg: KalypsoConfig | None = None):
+        self.cfg = cfg or KalypsoConfig()
+
+    def group_by_prefix(self, prefix_keys: List[str]) -> Dict[str, List[int]] | None:
+        if not self.cfg.enabled:
+            return None
+        groups: Dict[str, List[int]] = {}
+        for i, k in enumerate(prefix_keys):
+            groups.setdefault(k, []).append(i)
+        return groups
+
