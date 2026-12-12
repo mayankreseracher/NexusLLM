@@ -724,3 +724,23 @@ class GpuPnmSharingPlanner:
         pnm = min(max(0, kv_bytes - hbm), pnm_capacity)
         return {"hbm_bytes": hbm, "pnm_bytes": pnm, "unplaced_bytes": kv_bytes - hbm - pnm}
 
+
+
+class PpdConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class PpdTurnOrderer:
+    """Not all prefills are equal (PPD): order multi-turn work by incremental
+    (uncached) prefill tokens so cheap prefix hits run first (Sec. 3)."""
+    def __init__(self, cfg: PpdConfig | None = None):
+        self.cfg = cfg or PpdConfig()
+
+    def order_turns(self, turns: List[Dict[str, Any]]) -> List[int] | None:
+        if not self.cfg.enabled:
+            return None
+        def incremental(t: Dict[str, Any]) -> int:
+            return max(0, int(t.get("total_tokens", 0)) - int(t.get("cached_tokens", 0)))
+        return sorted(range(len(turns)), key=lambda i: (incremental(turns[i]), i))
+
