@@ -269,4 +269,14 @@ std::vector<float> mamba_mim_interpolate(
     return out;
 }
 
+
+// ============================================================================
+// Linear-Attention Forgetting Bound (arXiv:2602.23197, id 143, Bucket 6)
+// ============================================================================
+float linear_attention_retention(size_t steps, float lr, float curvature, const ForgettingBoundConfig& cfg) {
+    if (!cfg.enabled) return 1.0f;
+    const double denom = 1.0 + static_cast<double>(steps) * std::max(0.0f, lr) * std::max(0.0f, curvature);
+    return static_cast<float>(1.0 / denom);
+}
+
 } // namespace nexus

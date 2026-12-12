@@ -108,4 +108,14 @@ std::vector<float> mamba_mim_interpolate(
     const MambaMimConfig& cfg
 );
 
+
+// Fine-Tuning Without Forgetting In-Context Learning (arXiv:2602.23197, manifest id 143, Bucket 6):
+// Rational retention bound for linear attention after fine-tuning:
+// retention = 1 / (1 + steps * lr * curvature) (Sec. 4).
+struct ForgettingBoundConfig {
+    bool enabled = false;  // Default-off
+};
+
+float linear_attention_retention(size_t steps, float lr, float curvature, const ForgettingBoundConfig& cfg);
+
 } // namespace nexus
