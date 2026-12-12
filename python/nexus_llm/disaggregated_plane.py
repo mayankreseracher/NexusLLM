@@ -598,3 +598,26 @@ class SpadProvisioner:
         nd_ = int(_math_spad.ceil(decode_demand / decode_unit_tput)) if decode_demand > 0 else 0
         return {"prefill_units": min(np_, max_units), "decode_units": min(nd_, max_units)}
 
+
+
+class UnifiedPdRouteConfig:
+    def __init__(self, enabled: bool = False, disagg_prompt_fraction: float = 0.25):
+        self.enabled = enabled
+        self.disagg_prompt_fraction = disagg_prompt_fraction
+
+
+class UnifiedPdRouter:
+    """Unified prefill/decode routing in one pass: long-prompt requests go to
+    the disaggregated path, short-prompt requests stay colocated (Sec. 3)."""
+    def __init__(self, cfg: UnifiedPdRouteConfig | None = None):
+        self.cfg = cfg or UnifiedPdRouteConfig()
+
+    def route(self, prompt_tokens: int, expected_gen_tokens: int) -> str | None:
+        if not self.cfg.enabled:
+            return None
+        total = prompt_tokens + expected_gen_tokens
+        if total <= 0:
+            return "COLOCATED"
+        frac = prompt_tokens / total
+        return "DISAGGREGATED" if frac >= self.cfg.disagg_prompt_fraction else "COLOCATED"
+
