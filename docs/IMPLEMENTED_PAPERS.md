@@ -151,5 +151,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 66 | Beyond local reconstruction: Geometry-preserving output alignment for binary LLM quantization | [2512.21651](https://arxiv.org/abs/2512.21651) | 2 | `quantization.cpp` | `src/quantization.cpp` | `tests/test_geometry_preserving.cpp` | full |
 | 67 | Influence-Inspired Spectral Rotations for Extreme Low-Bit LLM Quantization | [2605.25203](https://arxiv.org/abs/2605.25203) | 2 | `quantization.cpp` | `src/quantization.cpp` | `tests/test_spectral_rotation.cpp` | full |
 | 68 | Smaller Models, Unexpected Costs: Trade-offs in LLM Quantization for Automated Program Repair | [2606.27205](https://arxiv.org/abs/2606.27205) | 2 | `quantization.cpp` | `src/quantization.cpp` | `tests/test_quant_tradeoff.cpp` | full |
+| 73 | Self-Speculative Masked Diffusions | [2510.03929](https://arxiv.org/abs/2510.03929) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_masked_diffusion_spec.cpp` | full |
 
-manifest papers implemented: 147 / 200
+manifest papers implemented: 148 / 200

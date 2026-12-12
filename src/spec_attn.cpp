@@ -579,4 +579,27 @@ std::string hybrid_spark_select_drafter(
     return (content_entropy >= cfg.entropy_threshold) ? "NEURAL" : "LIGHTWEIGHT";
 }
 
+
+// ============================================================================
+// Self-Speculative Masked Diffusion (arXiv:2510.03929, id 73, Bucket 3)
+// ============================================================================
+std::vector<std::vector<size_t>> masked_diffusion_unmask_rounds(
+    const std::vector<float>& confidences,
+    const MaskedDiffusionConfig& cfg
+) {
+    if (!cfg.enabled || confidences.empty()) return {};
+    std::vector<size_t> order(confidences.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(),
+                     [&](size_t a, size_t b) { return confidences[a] > confidences[b]; });
+    const size_t width = std::max<size_t>(1, cfg.tokens_per_round);
+    std::vector<std::vector<size_t>> rounds;
+    for (size_t i = 0; i < order.size(); i += width) {
+        std::vector<size_t> round;
+        for (size_t j = i; j < std::min(order.size(), i + width); ++j) round.push_back(order[j]);
+        rounds.push_back(round);
+    }
+    return rounds;
+}
+
 } // namespace nexus

@@ -321,4 +321,18 @@ std::string hybrid_spark_select_drafter(
     const HybridSparkConfig& cfg
 );
 
+
+// Self-Speculative Masked Diffusion (arXiv:2510.03929, manifest id 73, Bucket 3):
+// Confidence-ordered unmasking schedule for masked-diffusion self-speculation:
+// highest-confidence masked positions are revealed round by round (Sec. 3).
+struct MaskedDiffusionConfig {
+    bool enabled = false;              // Default-off
+    size_t tokens_per_round = 2;       // Parallel unmasking width
+};
+
+std::vector<std::vector<size_t>> masked_diffusion_unmask_rounds(
+    const std::vector<float>& confidences,
+    const MaskedDiffusionConfig& cfg
+);
+
 } // namespace nexus
