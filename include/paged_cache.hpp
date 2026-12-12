@@ -789,4 +789,16 @@ std::vector<float> a3_fuse_kv_pair(
     const A3FusionConfig& cfg
 );
 
+// Behavior-Preserving KV Cache Compression (arXiv:2610.06479, manifest id 5, Bucket 1):
+// KL-bounded KV eviction preserving output attention distribution (Sec. 3).
+struct BehaviorPreservingKVConfig {
+    bool enabled = false;       // Default-off
+    float kl_tolerance = 0.05f; // Max allowed KL(p_full || p_pruned)
+};
+
+std::vector<size_t> behavior_preserving_prune(
+    const std::vector<float>& attn_probs,
+    const BehaviorPreservingKVConfig& cfg
+);
+
 } // namespace nexus

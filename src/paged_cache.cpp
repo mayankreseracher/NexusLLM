@@ -1420,4 +1420,43 @@ std::vector<float> a3_fuse_kv_pair(
     return out;
 }
 
+// ============================================================================
+// Behavior-Preserving KV Cache Compression (arXiv:2610.06479, manifest id 5, Bucket 1):
+// KL-bounded KV eviction preserving output attention distribution (Sec. 3).
+// ============================================================================
+std::vector<size_t> behavior_preserving_prune(
+    const std::vector<float>& attn_probs,
+    const BehaviorPreservingKVConfig& cfg
+) {
+    const size_t n = attn_probs.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    // Sort indices by descending attention probability; add until KL(p_full || p_kept) <= tol
+    std::vector<std::pair<float, size_t>> ranked;
+    ranked.reserve(n);
+    double total_p = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        ranked.emplace_back(attn_probs[i], i);
+        total_p += std::max(0.0f, attn_probs[i]);
+    }
+    std::sort(ranked.begin(), ranked.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    std::vector<size_t> kept;
+    double kept_mass = 0.0;
+    for (const auto& r : ranked) {
+        kept.push_back(r.second);
+        kept_mass += std::max(0.0f, r.first);
+        // KL(p_full || p_kept_renorm) on kept support = -log(kept_mass / total_p)
+        double ratio = (total_p > 1e-12) ? (kept_mass / total_p) : 1.0;
+        double kl = (ratio > 1e-12) ? -std::log(ratio) : 1e9;
+        if (kl <= static_cast<double>(cfg.kl_tolerance)) {
+            break;
+        }
+    }
+    std::sort(kept.begin(), kept.end());
+    return kept;
+}
+
 } // namespace nexus
