@@ -1015,4 +1015,22 @@ std::vector<float> scaled_dot_product_attention(
     const ScaledDotProductConfig& cfg
 );
 
+
+// FlashAttention for Scalable Vector Architectures (arXiv:2608.18656, manifest id 187, Bucket 8):
+// Tiled online-softmax attention over key blocks with running-max rescaling,
+// mathematically equivalent to dense softmax attention (Sec. 3).
+struct FlashVectorTileConfig {
+    bool enabled = false;  // Default-off
+    size_t tile_keys = 2;
+};
+
+std::vector<float> flashattention_vector_tile(
+    const std::vector<float>& q,   // [d]
+    const std::vector<float>& K,   // [n x d]
+    const std::vector<float>& V,   // [n x d]
+    size_t n,
+    size_t d,
+    const FlashVectorTileConfig& cfg
+);
+
 } // namespace nexus

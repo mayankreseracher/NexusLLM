@@ -1891,4 +1891,47 @@ std::vector<float> scaled_dot_product_attention(
     return out;
 }
 
+
+// ============================================================================
+// FlashAttention Vector Tiles (arXiv:2608.18656, id 187, Bucket 8)
+// ============================================================================
+std::vector<float> flashattention_vector_tile(
+    const std::vector<float>& q,
+    const std::vector<float>& K,
+    const std::vector<float>& V,
+    size_t n,
+    size_t d,
+    const FlashVectorTileConfig& cfg
+) {
+    std::vector<float> out(d, 0.0f);
+    if (!cfg.enabled || d == 0 || q.size() != d || K.size() != n * d || V.size() != n * d) return out;
+    const float scale = 1.0f / std::sqrt(static_cast<float>(d));
+    const size_t tile = std::max<size_t>(1, cfg.tile_keys);
+    float m = -1e30f;
+    double l = 0.0;
+    for (size_t start = 0; start < n; start += tile) {
+        const size_t end = std::min(n, start + tile);
+        float m_tile = -1e30f;
+        for (size_t j = start; j < end; ++j) {
+            float s = 0.0f;
+            for (size_t c = 0; c < d; ++c) s += q[c] * K[j * d + c];
+            m_tile = std::max(m_tile, s * scale);
+        }
+        const float m_new = std::max(m, m_tile);
+        const double rescale = (l > 0.0) ? std::exp(static_cast<double>(m - m_new)) : 0.0;
+        l *= rescale;
+        for (size_t c = 0; c < d; ++c) out[c] = static_cast<float>(out[c] * rescale);
+        for (size_t j = start; j < end; ++j) {
+            float s = 0.0f;
+            for (size_t c = 0; c < d; ++c) s += q[c] * K[j * d + c];
+            const double p = std::exp(static_cast<double>(s * scale - m_new));
+            l += p;
+            for (size_t c = 0; c < d; ++c) out[c] = static_cast<float>(out[c] + p * V[j * d + c]);
+        }
+        m = m_new;
+    }
+    if (l > 0.0) for (size_t c = 0; c < d; ++c) out[c] = static_cast<float>(out[c] / l);
+    return out;
+}
+
 } // namespace nexus
