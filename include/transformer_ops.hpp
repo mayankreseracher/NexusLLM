@@ -741,6 +741,66 @@ public:
         }
         return indexed_probs.back().second;
     }
+
+    // FlashAttention-2 (arXiv:2307.08691, manifest id 183, Bucket 8):
+    // Deferred rescaling: accumulate unnormalized O_acc and divide by l_final once at the end (Sec. 3.1, Alg. 1).
+    struct FlashAttention2Config {
+        bool enabled = false;    // Default-off
+        size_t block_size = 16;  // KV tile size
+    };
+
+    static bool flash_attention2_tiled_decode(
+        const float* q,
+        const float* k_cache,
+        const float* v_cache,
+        size_t seq_len,
+        size_t head_dim,
+        float scale,
+        float* out,
+        const FlashAttention2Config& cfg
+    ) {
+        if (!cfg.enabled || !q || !k_cache || !v_cache || !out || seq_len == 0 || head_dim == 0) {
+            return false;
+        }
+        std::fill(out, out + head_dim, 0.0f);
+        float m = -std::numeric_limits<float>::infinity();
+        float l = 0.0f;
+
+        for (size_t start = 0; start < seq_len; start += cfg.block_size) {
+            const size_t end = std::min(seq_len, start + cfg.block_size);
+            float block_max = -std::numeric_limits<float>::infinity();
+            std::vector<float> scores(end - start, 0.0f);
+            for (size_t t = start; t < end; ++t) {
+                const float* k_t = k_cache + t * head_dim;
+                float s = 0.0f;
+                for (size_t d = 0; d < head_dim; ++d) s += q[d] * k_t[d];
+                s *= scale;
+                scores[t - start] = s;
+                if (s > block_max) block_max = s;
+            }
+
+            const float m_new = std::max(m, block_max);
+            const float alpha = (m == -std::numeric_limits<float>::infinity()) ? 0.0f : std::exp(m - m_new);
+            l *= alpha;
+            for (size_t d = 0; d < head_dim; ++d) out[d] *= alpha;
+
+            for (size_t t = start; t < end; ++t) {
+                const float p = std::exp(scores[t - start] - m_new);
+                l += p;
+                const float* v_t = v_cache + t * head_dim;
+                for (size_t d = 0; d < head_dim; ++d) {
+                    out[d] += p * v_t[d];
+                }
+            }
+            m = m_new;
+        }
+
+        if (l > 0.0f) {
+            const float inv_l = 1.0f / l;
+            for (size_t d = 0; d < head_dim; ++d) out[d] *= inv_l;
+        }
+        return true;
+    }
 };
 
 } // namespace nexus
