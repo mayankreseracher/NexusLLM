@@ -91,5 +91,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 57 | ButterflyQuant: Ultra-low-bit LLM Quantization through Learnable Orthogonal Butterfly Transforms | [2509.09679](https://arxiv.org/abs/2509.09679) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_butterfly_quant.cpp` | full |
 | 53 | Minimize Quantization Output Error with Bias Compensation | [2404.01892](https://arxiv.org/abs/2404.01892) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_bias_comp_quant.cpp` | full |
 | 186 | INT-FlashAttention: Enabling Flash Attention for INT8 Quantization | [2409.16997](https://arxiv.org/abs/2409.16997) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_int_flash_attention.cpp` | full |
+| 194 | FlashMask: Efficient and Rich Mask Extension of FlashAttention | [2410.01359](https://arxiv.org/abs/2410.01359) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_flashmask_decode.cpp` | full |
 
-manifest papers implemented: 87 / 200
+manifest papers implemented: 88 / 200
