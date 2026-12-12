@@ -1717,4 +1717,40 @@ std::vector<float> translate_kv_cache_linear(
     return dst_kv;
 }
 
+// ============================================================================
+// HybridKV: Hybrid KV Cache Compression for Efficient Multimodal Large Language Model Inference
+// (arXiv:2604.05887, manifest id 17, Bucket 1): modality-aware hybrid KV retention.
+// ============================================================================
+std::vector<size_t> hybridkv_select_tokens(
+    const std::vector<float>& importance_scores,
+    const std::vector<bool>& is_vision_token,
+    const HybridKVConfig& cfg
+) {
+    const size_t n = importance_scores.size();
+    if (!cfg.enabled || n == 0 || is_vision_token.size() != n) {
+        return {};
+    }
+    std::vector<std::pair<float, size_t>> text_tokens;
+    std::vector<std::pair<float, size_t>> vision_tokens;
+    for (size_t i = 0; i < n; ++i) {
+        if (is_vision_token[i]) {
+            vision_tokens.emplace_back(importance_scores[i], i);
+        } else {
+            text_tokens.emplace_back(importance_scores[i], i);
+        }
+    }
+    auto select_top = [](std::vector<std::pair<float, size_t>>& pool, float ratio, std::vector<size_t>& out) {
+        if (pool.empty() || ratio <= 0.0f) return;
+        size_t k = std::min(pool.size(), std::max<size_t>(1, static_cast<size_t>(std::floor(static_cast<float>(pool.size()) * ratio))));
+        std::partial_sort(pool.begin(), pool.begin() + k, pool.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < k; ++i) out.push_back(pool[i].second);
+    };
+    std::vector<size_t> out;
+    select_top(text_tokens, cfg.text_keep_ratio, out);
+    select_top(vision_tokens, cfg.vision_keep_ratio, out);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace nexus

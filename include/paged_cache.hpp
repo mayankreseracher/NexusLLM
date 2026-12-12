@@ -926,4 +926,18 @@ std::vector<float> translate_kv_cache_linear(
     const KVCacheTranslationConfig& cfg
 );
 
+// HybridKV: Hybrid KV Cache Compression for Efficient Multimodal Large Language Model Inference
+// (arXiv:2604.05887, manifest id 17, Bucket 1): modality-aware hybrid KV retention.
+struct HybridKVConfig {
+    bool enabled = false;           // Default-off
+    float text_keep_ratio = 0.7f;   // Retention ratio for text tokens
+    float vision_keep_ratio = 0.3f; // Retention ratio for vision/multimodal tokens
+};
+
+std::vector<size_t> hybridkv_select_tokens(
+    const std::vector<float>& importance_scores,
+    const std::vector<bool>& is_vision_token,
+    const HybridKVConfig& cfg
+);
+
 } // namespace nexus
