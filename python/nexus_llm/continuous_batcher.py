@@ -450,3 +450,34 @@ class ScaleLLMBudgetRouter:
                 admitted.append(r)
                 used += t
         return admitted
+
+
+# ============================================================================
+# Cross-Model Autoscaling (arXiv:2609.29160, manifest id 172, Bucket 7):
+# Shared-GPU-budget autoscaling across co-hosted models (Sec. 3).
+# ============================================================================
+class CrossModelAutoscaleConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class CrossModelAutoscaler:
+    def __init__(self, cfg: CrossModelAutoscaleConfig | None = None):
+        self.cfg = cfg or CrossModelAutoscaleConfig()
+
+    def allocate_gpus(self, total_gpus: int, model_demands: Dict[str, float]) -> Dict[str, int] | None:
+        if not self.cfg.enabled or not model_demands or total_gpus < len(model_demands):
+            return None
+        alloc = {m: 1 for m in model_demands}
+        rem = total_gpus - len(model_demands)
+        total_d = sum(max(0.0, d) for d in model_demands.values())
+        if total_d <= 1e-9:
+            return alloc
+        for m, d in model_demands.items():
+            extra = int((max(0.0, d) / total_d) * rem)
+            alloc[m] += extra
+        leftover = total_gpus - sum(alloc.values())
+        if leftover > 0:
+            top_m = max(model_demands.keys(), key=lambda m: model_demands[m])
+            alloc[top_m] += leftover
+        return alloc

@@ -80,5 +80,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 140 | DualScale: Energy-Efficient Disaggregated LLM Serving via Phase-Aware Placement and DVFS | [2602.18755](https://arxiv.org/abs/2602.18755) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_dualscale_dvfs.py` | full |
 | 138 | SpectrumKV: Per-Token Mixed-Precision KV Cache Transfer for Prefill-Decode Disaggregated LLM Serving | [2606.08635](https://arxiv.org/abs/2606.08635) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_spectrumkv_transfer.py` | full |
 | 120 | SLO-Aware Compute Resource Allocation for Prefill-Decode Disaggregated LLM Inference | [2603.04716](https://arxiv.org/abs/2603.04716) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_slo_allocator.py` | full |
+| 172 | Cross-Model Autoscaling for Shared LLM Serving | [2609.29160](https://arxiv.org/abs/2609.29160) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_cross_model_autoscaler.py` | full |
 
-manifest papers implemented: 76 / 200
+manifest papers implemented: 77 / 200
