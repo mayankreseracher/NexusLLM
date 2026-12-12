@@ -318,4 +318,18 @@ int moelora_select_expert(
     const MoeloraConfig& cfg
 );
 
+
+// Mixture of Experts for Network Optimization (arXiv:2402.09756, manifest id 110, Bucket 4):
+// Congestion-aware expert routing: penalize experts by their current
+// network load, score/(1+load) (Sec. 3).
+struct NetmoeConfig {
+    bool enabled = false;  // Default-off
+};
+
+int netmoe_select_expert(
+    const std::vector<float>& router_scores,
+    const std::vector<float>& expert_loads,
+    const NetmoeConfig& cfg
+);
+
 } // namespace nexus

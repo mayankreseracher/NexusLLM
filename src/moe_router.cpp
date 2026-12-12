@@ -653,4 +653,23 @@ int moelora_select_expert(
     return best;
 }
 
+
+// ============================================================================
+// Network MoE Congestion-Aware Routing (arXiv:2402.09756, id 110, Bucket 4)
+// ============================================================================
+int netmoe_select_expert(
+    const std::vector<float>& router_scores,
+    const std::vector<float>& expert_loads,
+    const NetmoeConfig& cfg
+) {
+    if (!cfg.enabled || router_scores.empty() || router_scores.size() != expert_loads.size()) return -1;
+    int best = 0;
+    float best_val = -1e30f;
+    for (size_t i = 0; i < router_scores.size(); ++i) {
+        const float v = router_scores[i] / (1.0f + std::max(0.0f, expert_loads[i]));
+        if (i == 0 || v > best_val) { best_val = v; best = static_cast<int>(i); }
+    }
+    return best;
+}
+
 } // namespace nexus
