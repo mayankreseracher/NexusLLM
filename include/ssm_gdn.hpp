@@ -118,4 +118,20 @@ struct ForgettingBoundConfig {
 
 float linear_attention_retention(size_t steps, float lr, float curvature, const ForgettingBoundConfig& cfg);
 
+
+// RWKV-PCSSC: RWKV for Point Cloud Semantic Scene Completion
+// (arXiv:2511.09878, manifest id 144, Bucket 6):
+// Spatial neighbor token mixing: each point feature is averaged with its
+// k-NN spatial neighbors (WKV-style mixing over geometry) (Sec. 3).
+struct PointCloudMixConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> pointcloud_neighbor_mix(
+    const std::vector<float>& features,  // [num_points x dim]
+    size_t dim,
+    const std::vector<std::vector<size_t>>& neighbors,
+    const PointCloudMixConfig& cfg
+);
+
 } // namespace nexus

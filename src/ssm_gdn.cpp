@@ -279,4 +279,36 @@ float linear_attention_retention(size_t steps, float lr, float curvature, const 
     return static_cast<float>(1.0 / denom);
 }
 
+
+// ============================================================================
+// RWKV Point-Cloud Neighbor Mixing (arXiv:2511.09878, id 144, Bucket 6)
+// ============================================================================
+std::vector<float> pointcloud_neighbor_mix(
+    const std::vector<float>& features,
+    size_t dim,
+    const std::vector<std::vector<size_t>>& neighbors,
+    const PointCloudMixConfig& cfg
+) {
+    if (!cfg.enabled || dim == 0 || features.size() % dim != 0) return features;
+    const size_t n = features.size() / dim;
+    std::vector<float> out = features;
+    for (size_t i = 0; i < n; ++i) {
+        double acc[1] = {0.0};
+        (void)acc;
+        std::vector<double> sum(dim, 0.0);
+        size_t cnt = 0;
+        for (size_t d = 0; d < dim; ++d) { sum[d] += features[i * dim + d]; }
+        cnt = 1;
+        if (i < neighbors.size()) {
+            for (size_t j : neighbors[i]) {
+                if (j >= n) continue;
+                for (size_t d = 0; d < dim; ++d) sum[d] += features[j * dim + d];
+                ++cnt;
+            }
+        }
+        for (size_t d = 0; d < dim; ++d) out[i * dim + d] = static_cast<float>(sum[d] / static_cast<double>(cnt));
+    }
+    return out;
+}
+
 } // namespace nexus
