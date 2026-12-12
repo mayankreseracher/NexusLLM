@@ -161,5 +161,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 89 | The Disparate Impacts of Speculative Decoding | [2510.02128](https://arxiv.org/abs/2510.02128) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_spec_disparity.cpp` | full |
 | 90 | Mistletoe: Stealthy Acceleration-Collapse Attacks on Speculative Decoding | [2605.14005](https://arxiv.org/abs/2605.14005) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_mistletoe_detection.cpp` | full |
 | 94 | Enhancing Multilingual LLM-based ASR with Mixture of Experts and Dynamic Downsampling | [2606.10439](https://arxiv.org/abs/2606.10439) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_asr_moe_downsample.cpp` | full |
+| 97 | Mixture-of-Experts Models in Vision: Routing, Optimization, and Generalization | [2601.15021](https://arxiv.org/abs/2601.15021) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_vision_moe_balance.cpp` | full |
 
-manifest papers implemented: 157 / 200
+manifest papers implemented: 158 / 200

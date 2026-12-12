@@ -379,4 +379,21 @@ int asr_moe_downsample_factor(float router_confidence, const AsrDownsampleConfig
     return std::max(1, std::min(cfg.max_factor, static_cast<int>(std::ceil(c * static_cast<float>(cfg.max_factor)))));
 }
 
+
+// ============================================================================
+// Vision MoE Routing Balance (arXiv:2601.15021, id 97, Bucket 4)
+// ============================================================================
+float vision_moe_load_entropy(const std::vector<float>& expert_loads, const VisionMoeBalanceConfig& cfg) {
+    if (!cfg.enabled || expert_loads.size() < 2) return -1.0f;
+    double total = 0.0;
+    for (float v : expert_loads) total += std::max(0.0f, v);
+    if (total <= 0.0) return -1.0f;
+    double h = 0.0;
+    for (float v : expert_loads) {
+        const double p = std::max(0.0f, v) / total;
+        if (p > 0.0) h -= p * std::log(p);
+    }
+    return static_cast<float>(h / std::log(static_cast<double>(expert_loads.size())));
+}
+
 } // namespace nexus

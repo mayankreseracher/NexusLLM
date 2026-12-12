@@ -134,4 +134,15 @@ struct AsrDownsampleConfig {
 
 int asr_moe_downsample_factor(float router_confidence, const AsrDownsampleConfig& cfg);
 
+
+// Mixture-of-Experts Models in Vision: Routing, Optimization, Generalization
+// (arXiv:2601.15021, manifest id 97, Bucket 4):
+// Routing-balance diagnostic: normalized entropy of the expert load
+// distribution (1.0 = perfectly balanced) (Sec. 3).
+struct VisionMoeBalanceConfig {
+    bool enabled = false;  // Default-off
+};
+
+float vision_moe_load_entropy(const std::vector<float>& expert_loads, const VisionMoeBalanceConfig& cfg);
+
 } // namespace nexus
