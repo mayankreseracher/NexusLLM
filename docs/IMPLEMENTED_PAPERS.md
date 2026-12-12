@@ -175,5 +175,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 108 | SciDFM: A Large Language Model with Mixture-of-Experts for Science | [2409.18412](https://arxiv.org/abs/2409.18412) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_scidfm_domain.cpp` | full |
 | 109 | MoELoRA: Contrastive Learning Guided Mixture of Experts on Parameter-Efficient Fine-Tuning for Large Language Models | [2402.12851](https://arxiv.org/abs/2402.12851) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_moelora_selection.cpp` | full |
 | 110 | Mixture of Experts for Network Optimization: A Large Language Model-enabled Approach | [2402.09756](https://arxiv.org/abs/2402.09756) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_netmoe_routing.cpp` | full |
+| 142 | MambaMIM: Pre-training Mamba with State Space Token Interpolation and its Application to Medical Image Segmentation | [2408.08070](https://arxiv.org/abs/2408.08070) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambamim_interpolation.cpp` | full |
 
-manifest papers implemented: 171 / 200
+manifest papers implemented: 172 / 200

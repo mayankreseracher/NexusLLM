@@ -93,4 +93,19 @@ private:
     MambaS6Config cfg_;
 };
 
+
+// MambaMIM: State Space Token Interpolation (arXiv:2408.08070, manifest id 142, Bucket 6):
+// Masked-token state interpolation: an interpolated SSM state is the convex
+// combination of its temporal neighbors (Sec. 3).
+struct MambaMimConfig {
+    bool enabled = false;  // Default-off
+    float alpha = 0.5f;    // Weight on the next state
+};
+
+std::vector<float> mamba_mim_interpolate(
+    const std::vector<float>& prev_state,
+    const std::vector<float>& next_state,
+    const MambaMimConfig& cfg
+);
+
 } // namespace nexus

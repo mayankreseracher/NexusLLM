@@ -253,4 +253,20 @@ void MambaS6Layer::selective_scan_step(
     }
 }
 
+
+// ============================================================================
+// MambaMIM Token Interpolation (arXiv:2408.08070, id 142, Bucket 6)
+// ============================================================================
+std::vector<float> mamba_mim_interpolate(
+    const std::vector<float>& prev_state,
+    const std::vector<float>& next_state,
+    const MambaMimConfig& cfg
+) {
+    if (!cfg.enabled || prev_state.size() != next_state.size()) return prev_state;
+    const float a = std::max(0.0f, std::min(1.0f, cfg.alpha));
+    std::vector<float> out(prev_state.size());
+    for (size_t i = 0; i < out.size(); ++i) out[i] = (1.0f - a) * prev_state[i] + a * next_state[i];
+    return out;
+}
+
 } // namespace nexus
