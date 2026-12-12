@@ -14,5 +14,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 93 | Switch Transformers: Scaling to Trillion Parameter Models with Simple and Efficient Sparsity | [2101.03961](https://arxiv.org/abs/2101.03961) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_switch_routing.cpp` | full |
 | 141 | Mamba: Linear-Time Sequence Modeling with Selective State Spaces | [2312.00752](https://arxiv.org/abs/2312.00752) | 6 | `ssm_gdn` | `include/ssm_gdn.hpp`, `src/ssm_gdn.cpp` | `tests/test_mamba_selective_scan.cpp` | full |
 | 46 | GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers | [2210.17323](https://arxiv.org/abs/2210.17323) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_gptq_quantize.cpp` | full |
+| 47 | QuaRot: Outlier-Free 4-Bit Inference in Rotated LLMs | [2404.00456](https://arxiv.org/abs/2404.00456) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_quarot_rotation.cpp` | full |
 
-manifest papers implemented: 10 / 200
+manifest papers implemented: 11 / 200

@@ -73,6 +73,13 @@ struct GptqConfig {
     float damp_percent = 0.01f;  // Hessian diagonal damping
 };
 
+// QuaRot (arXiv:2404.00456, manifest id 47, Bucket 2):
+// Outlier-free 4-bit inference via randomized Hadamard rotation (Sec. 2-3).
+struct QuaRotConfig {
+    bool enabled = false;        // Default-off
+    int bits = 4;                // 4-bit symmetric quantization
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -227,6 +234,15 @@ public:
         const std::vector<float>& weights,
         const std::vector<float>& hessian,
         const GptqConfig& cfg = GptqConfig{}
+    );
+
+    // QuaRot (arXiv:2404.00456, manifest id 47, Bucket 2):
+    // Rotate (w, x) by randomized Hadamard H, quantize both to `cfg.bits`, and return quantized dot product.
+    static float quarot_rotated_dot(
+        const std::vector<float>& w,
+        const std::vector<float>& x,
+        const std::vector<int8_t>& signs,
+        const QuaRotConfig& cfg = QuaRotConfig{}
     );
 };
 

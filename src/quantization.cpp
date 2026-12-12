@@ -1128,4 +1128,48 @@ std::vector<float> QuantizationKernel::gptq_quantize_row(
     return q_out;
 }
 
+// ============================================================================
+// QuaRot (arXiv:2404.00456, manifest id 47, Bucket 2):
+// Outlier-free 4-bit inference via randomized Hadamard rotation (Sec. 2-3).
+// ============================================================================
+float QuantizationKernel::quarot_rotated_dot(
+    const std::vector<float>& w,
+    const std::vector<float>& x,
+    const std::vector<int8_t>& signs,
+    const QuaRotConfig& cfg
+) {
+    const size_t n = w.size();
+    if (!cfg.enabled || n == 0 || x.size() != n || signs.size() != n || (n & (n - 1)) != 0) {
+        return 0.0f;
+    }
+
+    std::vector<float> w_rot = w;
+    std::vector<float> x_rot = x;
+    fwht_rotate(w_rot.data(), n, signs.data());
+    fwht_rotate(x_rot.data(), n, signs.data());
+
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    auto quantize_vec = [&](const std::vector<float>& v, float& scale_out) -> std::vector<int> {
+        float m = 0.0f;
+        for (float val : v) m = std::max(m, std::fabs(val));
+        scale_out = (m > 1e-8f) ? (m / static_cast<float>(qmax)) : 1e-8f;
+        std::vector<int> q(n);
+        for (size_t i = 0; i < n; ++i) {
+            int qi = static_cast<int>(std::round(v[i] / scale_out));
+            q[i] = std::max(-qmax, std::min(qmax, qi));
+        }
+        return q;
+    };
+
+    float sw = 0.0f, sx = 0.0f;
+    auto qw = quantize_vec(w_rot, sw);
+    auto qx = quantize_vec(x_rot, sx);
+
+    int64_t dot_i = 0;
+    for (size_t i = 0; i < n; ++i) {
+        dot_i += static_cast<int64_t>(qw[i]) * static_cast<int64_t>(qx[i]);
+    }
+    return static_cast<float>(dot_i) * sw * sx;
+}
+
 } // namespace nexus
