@@ -1912,4 +1912,33 @@ std::vector<float> geometry_preserving_binary_quantize(
     return out;
 }
 
+
+// ============================================================================
+// Influence-Inspired Spectral Rotations (arXiv:2605.25203, id 67, Bucket 2)
+// ============================================================================
+std::vector<float> spectral_rotation_quantize(
+    const std::vector<float>& w,
+    const SpectralRotationConfig& cfg
+) {
+    if (!cfg.enabled || w.empty()) return w;
+    const float inv_sqrt2 = 0.70710678f;
+    std::vector<float> rot = w;
+    for (size_t i = 0; i + 1 < rot.size(); i += 2) {
+        const float a = w[i], b = w[i + 1];
+        rot[i] = (a + b) * inv_sqrt2;
+        rot[i + 1] = (a - b) * inv_sqrt2;
+    }
+    float max_abs = 0.0f;
+    for (float v : rot) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << std::max(1, cfg.bits - 1)) - 1;
+    const float scale = (qmax > 0 && max_abs > 0.0f) ? max_abs / static_cast<float>(qmax) : 1.0f;
+    std::vector<float> out(rot.size());
+    for (size_t i = 0; i < rot.size(); ++i) {
+        float q = std::round(rot[i] / scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+        out[i] = q * scale;
+    }
+    return out;
+}
+
 } // namespace nexus

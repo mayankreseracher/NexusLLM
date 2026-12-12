@@ -704,4 +704,19 @@ std::vector<float> geometry_preserving_binary_quantize(
     const GeometryPreservingConfig& cfg
 );
 
+
+// Influence-Inspired Spectral Rotations for Extreme Low-Bit Quantization
+// (arXiv:2605.25203, manifest id 67, Bucket 2):
+// Pairwise spectral (Hadamard/Givens) rotations spread outlier energy
+// before extreme low-bit quantization, lowering the peak factor (Sec. 3).
+struct SpectralRotationConfig {
+    bool enabled = false;  // Default-off
+    int bits = 2;
+};
+
+std::vector<float> spectral_rotation_quantize(
+    const std::vector<float>& w,
+    const SpectralRotationConfig& cfg
+);
+
 } // namespace nexus
