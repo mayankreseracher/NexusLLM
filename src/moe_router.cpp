@@ -206,4 +206,48 @@ void MoEExpertRouter::prefetch_next_layer_experts(uint32_t next_layer_idx, const
     }
 }
 
+// ============================================================================
+// DeepSeekMoE (arXiv:2401.06066, manifest id 92, Bucket 4):
+// Shared expert isolation + fine-grained top-K_r routed expert selection (Sec. 3.1-3.2).
+// ============================================================================
+DeepSeekMoERoutingDecision MoEExpertRouter::route_deepseek_moe(
+    const float* x,
+    const float* W_r,
+    size_t d_model,
+    const DeepSeekMoEConfig& cfg
+) {
+    DeepSeekMoERoutingDecision out;
+    if (!cfg.enabled || !x || !W_r || d_model == 0 || cfg.num_routed_experts == 0) {
+        return out;
+    }
+
+    // 1. Shared experts [0 .. num_shared_experts - 1] are always active with weight 1.0
+    out.shared_expert_ids.resize(cfg.num_shared_experts);
+    out.shared_weights.assign(cfg.num_shared_experts, 1.0f);
+    for (uint32_t s = 0; s < cfg.num_shared_experts; ++s) {
+        out.shared_expert_ids[s] = s;
+    }
+
+    // 2. Compute logits for routed experts [0 .. num_routed_experts - 1]
+    out.routed.raw_logits.resize(cfg.num_routed_experts);
+    for (uint32_t e = 0; e < cfg.num_routed_experts; ++e) {
+        float dot = 0.0f;
+        const float* row = W_r + static_cast<size_t>(e) * d_model;
+        for (size_t j = 0; j < d_model; ++j) {
+            dot += row[j] * x[j];
+        }
+        out.routed.raw_logits[e] = dot;
+    }
+
+    std::vector<float> probs;
+    compute_softmax(out.routed.raw_logits.data(), cfg.num_routed_experts, probs);
+    select_and_renormalize_topk(probs, cfg.top_k_routed, out.routed);
+
+    // Offset routed expert IDs by num_shared_experts so global expert IDs are disjoint
+    for (uint32_t& id : out.routed.selected_expert_ids) {
+        id += cfg.num_shared_experts;
+    }
+    return out;
+}
+
 } // namespace nexus

@@ -10,5 +10,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 182 | FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness | [2205.14135](https://arxiv.org/abs/2205.14135) | 8 | `paged_cache` / `forward_pass` | `src/forward_pass.cpp`, `include/transformer_ops.hpp`, `src/dak_offload.cu` | `tests/test_paged_cache_validation.cpp` | full |
 | 71 | EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty | [2401.15077](https://arxiv.org/abs/2401.15077) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_eagle_draft.cpp` | full |
 | 91 | Mixtral of Experts | [2401.04088](https://arxiv.org/abs/2401.04088) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_mixtral_routing.cpp` | full |
+| 92 | DeepSeekMoE: Towards Ultimate Expert Specialization in Mixture-of-Experts Language Models | [2401.06066](https://arxiv.org/abs/2401.06066) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_deepseek_moe_routing.cpp` | full |
 
-manifest papers implemented: 6 / 200
+manifest papers implemented: 7 / 200
