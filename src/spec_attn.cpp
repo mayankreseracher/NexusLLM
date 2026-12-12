@@ -499,4 +499,33 @@ std::vector<int32_t> SpecMemoNgramCache::draft_next(const std::vector<int32_t>& 
     return draft;
 }
 
+// ============================================================================
+// Decoding Speculative Decoding (arXiv:2402.01528, manifest id 79, Bucket 3):
+// Analytical speedup model & optimal draft-length (gamma*) selection (Sec. 3).
+// ============================================================================
+size_t compute_optimal_speculative_length(
+    float acceptance_rate,
+    float draft_to_target_cost,
+    const OptimalSpecLenConfig& cfg
+) {
+    if (!cfg.enabled || cfg.max_gamma == 0) {
+        return 0;
+    }
+    const double alpha = std::max(0.0, std::min(0.999, static_cast<double>(acceptance_rate)));
+    const double c = std::max(1e-4, static_cast<double>(draft_to_target_cost));
+
+    size_t best_gamma = 1;
+    double best_speedup = 0.0;
+    for (size_t g = 1; g <= cfg.max_gamma; ++g) {
+        double expected_tokens = (1.0 - std::pow(alpha, static_cast<double>(g + 1))) / (1.0 - alpha);
+        double cost = 1.0 + c * static_cast<double>(g);
+        double speedup = expected_tokens / cost;
+        if (speedup > best_speedup) {
+            best_speedup = speedup;
+            best_gamma = g;
+        }
+    }
+    return best_gamma;
+}
+
 } // namespace nexus

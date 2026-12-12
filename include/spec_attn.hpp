@@ -266,4 +266,17 @@ private:
     static uint64_t hash_ngram(const int32_t* ptr, size_t len);
 };
 
+// Decoding Speculative Decoding (arXiv:2402.01528, manifest id 79, Bucket 3):
+// Analytical speedup model & optimal draft-length (gamma*) selection (Sec. 3).
+struct OptimalSpecLenConfig {
+    bool enabled = false;  // Default-off
+    size_t max_gamma = 12; // Maximum candidate draft length
+};
+
+size_t compute_optimal_speculative_length(
+    float acceptance_rate,
+    float draft_to_target_cost,
+    const OptimalSpecLenConfig& cfg
+);
+
 } // namespace nexus

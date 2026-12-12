@@ -68,5 +68,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 5 | Behavior-Preserving KV Cache Compression | [2610.06479](https://arxiv.org/abs/2610.06479) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_behavior_preserving_kv.cpp` | full |
 | 23 | AnTKV: Anchor Token-Aware Sub-Bit Vector Quantization for KV Cache in Large Language Models | [2506.19505](https://arxiv.org/abs/2506.19505) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_antkv.cpp` | full |
 | 29 | KVReviver: Reversible KV Cache Compression with Sketch-Based Token Reconstruction | [2512.17917](https://arxiv.org/abs/2512.17917) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvreviver_sketch.cpp` | full |
+| 79 | Decoding Speculative Decoding | [2402.01528](https://arxiv.org/abs/2402.01528) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_optimal_spec_len.cpp` | full |
 
-manifest papers implemented: 64 / 200
+manifest papers implemented: 65 / 200
