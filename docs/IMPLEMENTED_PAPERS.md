@@ -194,5 +194,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 187 | FlashAttention for Scalable Vector Architectures | [2608.18656](https://arxiv.org/abs/2608.18656) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_flashattention_vector_tiles.cpp` | full |
 | 188 | FLASH-D: FlashAttention with Hidden Softmax Division | [2505.14201](https://arxiv.org/abs/2505.14201) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_flashd_hidden_division.cpp` | full |
 | 189 | SystolicAttention: Fusing FlashAttention within a Single Systolic Array | [2507.11331](https://arxiv.org/abs/2507.11331) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_systolic_attention.cpp` | full |
+| 190 | Representation Shift: Unifying Token Compression with FlashAttention | [2508.00367](https://arxiv.org/abs/2508.00367) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_representation_shift.cpp` | full |
 
-manifest papers implemented: 190 / 200
+manifest papers implemented: 191 / 200

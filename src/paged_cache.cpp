@@ -1975,4 +1975,20 @@ size_t systolic_attention_flops(size_t seq, size_t dim, const SystolicConfig& cf
     return 4 * seq * seq * dim;  // QK^T and PV, multiply-add counted as 2 flops each
 }
 
+
+// ============================================================================
+// Representation Shift (arXiv:2508.00367, id 190, Bucket 8)
+// ============================================================================
+std::vector<float> representation_shift(
+    const std::vector<float>& scores,
+    const RepresentationShiftConfig& cfg
+) {
+    if (!cfg.enabled || scores.empty()) return scores;
+    float mx = scores[0];
+    for (float s : scores) mx = std::max(mx, s);
+    std::vector<float> out(scores.size());
+    for (size_t i = 0; i < scores.size(); ++i) out[i] = scores[i] - mx;
+    return out;
+}
+
 } // namespace nexus

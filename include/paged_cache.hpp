@@ -1063,4 +1063,18 @@ size_t systolic_mac_steps(size_t rows, size_t inner, size_t cols, const Systolic
 
 size_t systolic_attention_flops(size_t seq, size_t dim, const SystolicConfig& cfg);
 
+
+// Representation Shift: Unifying Token Compression with FlashAttention
+// (arXiv:2508.00367, manifest id 190, Bucket 8):
+// Representation shift: subtracting the row maximum from attention scores
+// before exponentiation (the shared core of FA and token compression) (Sec. 3).
+struct RepresentationShiftConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> representation_shift(
+    const std::vector<float>& scores,
+    const RepresentationShiftConfig& cfg
+);
+
 } // namespace nexus
