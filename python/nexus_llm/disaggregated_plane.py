@@ -141,6 +141,37 @@ class UnifiedPDScheduler:
         disagg_cost = avg_prompt_len * 0.05 + avg_decode_len * 1.0 + kv_transfer_ms
         return "DISAGGREGATED" if disagg_cost < agg_cost else "AGGREGATED"
 
+
+# ============================================================================
+# NetKV (arXiv:2606.03910, manifest id 139, Bucket 5):
+# Network-aware decode instance selection for disaggregated LLM inference (Sec. 3).
+# ============================================================================
+class NetKVConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class NetKVInstanceSelector:
+    def __init__(self, cfg: NetKVConfig | None = None):
+        self.cfg = cfg or NetKVConfig()
+
+    def select_decode_instance(
+        self,
+        kv_bytes: int,
+        instances: List[Dict[str, float]],
+    ) -> int | None:
+        if not self.cfg.enabled or not instances:
+            return None
+        best_idx = 0
+        best_lat = float("inf")
+        for idx, inst in enumerate(instances):
+            bw_bytes_per_ms = max(1e-6, float(inst["bandwidth_bps"]) / 8000.0)
+            lat = (kv_bytes / bw_bytes_per_ms) + float(inst.get("rtt_ms", 0.0)) + float(inst.get("queue_ms", 0.0))
+            if lat < best_lat:
+                best_lat = lat
+                best_idx = idx
+        return best_idx
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,
