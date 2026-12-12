@@ -724,3 +724,36 @@ class CostEfficiencyRanker:
             return None
         return min(feasible, key=lambda i: self.cost_per_million_tokens(gpus[i]["tok_per_s"], gpus[i]["hourly_cost"]))
 
+
+
+class MoeTopologyConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class MoeTopologySelector:
+    """Network topology selection for MoE serving: estimate all-to-all
+    latency for ring vs mesh topologies and pick the lower-cost one (Sec. 3)."""
+    def __init__(self, cfg: MoeTopologyConfig | None = None):
+        self.cfg = cfg or MoeTopologyConfig()
+
+    def estimate(self, topology: str, num_gpus: int, msg_bytes: float, bw_bytes_per_s: float, hop_latency_s: float) -> float | None:
+        if not self.cfg.enabled or bw_bytes_per_s <= 0 or num_gpus < 1:
+            return None
+        t = msg_bytes / bw_bytes_per_s
+        if topology.upper() == "RING":
+            hops = num_gpus - 1
+        elif topology.upper() == "MESH":
+            import math as _m
+            hops = int(_m.ceil(_m.sqrt(num_gpus))) - 1
+        else:
+            return None
+        return t + hops * hop_latency_s
+
+    def select(self, num_gpus: int, msg_bytes: float, bw_bytes_per_s: float, hop_latency_s: float) -> str | None:
+        if not self.cfg.enabled:
+            return None
+        ring = self.estimate("RING", num_gpus, msg_bytes, bw_bytes_per_s, hop_latency_s)
+        mesh = self.estimate("MESH", num_gpus, msg_bytes, bw_bytes_per_s, hop_latency_s)
+        return "RING" if ring <= mesh else "MESH"
+

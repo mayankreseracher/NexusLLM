@@ -137,5 +137,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 165 | Characterizing Software Aging in GPU-Based LLM Serving Systems | [2606.11916](https://arxiv.org/abs/2606.11916) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_software_aging.py` | full |
 | 167 | Beyond Energy: When Sustainability Dimensions Reshape LLM Serving Decisions | [2609.35569](https://arxiv.org/abs/2609.35569) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_sustainability_scoring.py` | full |
 | 168 | Demystifying Cost-Efficiency in LLM Serving over Heterogeneous GPUs | [2502.00722](https://arxiv.org/abs/2502.00722) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_cost_efficiency_gpus.py` | full |
+| 170 | Rethinking Network Topologies for Cost-Effective Mixture-of-Experts LLM Serving | [2605.00254](https://arxiv.org/abs/2605.00254) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_moe_topology_selection.py` | full |
 
-manifest papers implemented: 133 / 200
+manifest papers implemented: 134 / 200
