@@ -879,4 +879,16 @@ std::vector<size_t> smartgen_select_transfer_blocks(
     const SmartGenConfig& cfg
 );
 
+// Economical Context-Augmented KV Reuse (arXiv:2503.14647, manifest id 37, Bucket 1):
+// Selective boundary-token recomputation for concatenated stored KV caches (Sec. 3).
+struct EconomicalKVReuseConfig {
+    bool enabled = false;               // Default-off
+    float recompute_budget_ratio = 0.2f;// Fraction of tokens recomputed
+};
+
+std::vector<size_t> select_recompute_boundary_tokens(
+    const std::vector<float>& deviation_scores,
+    const EconomicalKVReuseConfig& cfg
+);
+
 } // namespace nexus

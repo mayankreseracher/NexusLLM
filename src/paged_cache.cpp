@@ -1642,4 +1642,29 @@ std::vector<size_t> smartgen_select_transfer_blocks(
     return out;
 }
 
+// ============================================================================
+// Economical Context-Augmented KV Reuse (arXiv:2503.14647, manifest id 37, Bucket 1):
+// Selective boundary-token recomputation for concatenated stored KV caches (Sec. 3).
+// ============================================================================
+std::vector<size_t> select_recompute_boundary_tokens(
+    const std::vector<float>& deviation_scores,
+    const EconomicalKVReuseConfig& cfg
+) {
+    const size_t n = deviation_scores.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    const size_t k = std::min(n, std::max<size_t>(1, static_cast<size_t>(std::floor(static_cast<float>(n) * cfg.recompute_budget_ratio))));
+    std::vector<std::pair<float, size_t>> ranked;
+    ranked.reserve(n);
+    for (size_t i = 0; i < n; ++i) ranked.emplace_back(deviation_scores[i], i);
+    std::partial_sort(ranked.begin(), ranked.begin() + k, ranked.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> out;
+    out.reserve(k);
+    for (size_t i = 0; i < k; ++i) out.push_back(ranked[i].second);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace nexus
