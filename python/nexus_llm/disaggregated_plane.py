@@ -704,3 +704,23 @@ class PddDatacenterPlacer:
                 best, best_cost = dc, cost
         return best
 
+
+
+class GpuPnmConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class GpuPnmSharingPlanner:
+    """Hybrid GPU + processing-near-memory placement over shared DRAM:
+    fill GPU HBM first, spill remaining KV bytes to PNM banks (Sec. 3)."""
+    def __init__(self, cfg: GpuPnmConfig | None = None):
+        self.cfg = cfg or GpuPnmConfig()
+
+    def plan(self, kv_bytes: int, hbm_capacity: int, pnm_capacity: int) -> Dict[str, int] | None:
+        if not self.cfg.enabled:
+            return None
+        hbm = min(kv_bytes, hbm_capacity)
+        pnm = min(max(0, kv_bytes - hbm), pnm_capacity)
+        return {"hbm_bytes": hbm, "pnm_bytes": pnm, "unplaced_bytes": kv_bytes - hbm - pnm}
+

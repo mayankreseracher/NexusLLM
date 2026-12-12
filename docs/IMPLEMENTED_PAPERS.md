@@ -120,5 +120,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 124 | Analytical Power-Aware Provisioning for Prefill-Decode Disaggregated AI Inference | [2609.24639](https://arxiv.org/abs/2609.24639) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_power_aware_provisioning.py` | full |
 | 125 | DUET: Disaggregated Hybrid Mamba-Transformer LLMs with Prefill and Decode-Specific Packages | [2603.15530](https://arxiv.org/abs/2603.15530) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_duet_layer_placement.py` | full |
 | 126 | PDD: Unleashing Economical and Flexible Heterogeneous LLM Inference via Cross-Datacenter Prefill-Decode Disaggregation | [2609.13161](https://arxiv.org/abs/2609.13161) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_pdd_datacenter_placement.py` | full |
+| 127 | A Hybrid GPU and Processing-Near-Memory Architecture with Shared DRAM for Efficient Prefill-Decode Disaggregation | [2610.26131](https://arxiv.org/abs/2610.26131) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_gpu_pnm_sharing.py` | full |
 
-manifest papers implemented: 116 / 200
+manifest papers implemented: 117 / 200
