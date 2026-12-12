@@ -35,5 +35,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 6 | CacheGen: KV Cache Compression and Streaming for Fast Large Language Model Serving | [2310.07240](https://arxiv.org/abs/2310.07240) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_cachegen_delta.cpp` | full |
 | 42 | Eigen Attention: Attention in Low-Rank Space for KV Cache Compression | [2408.05646](https://arxiv.org/abs/2408.05646) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_eigen_attention.cpp` | full |
 | 20 | LayerKV: Optimizing Large Language Model Serving with Layer-wise KV Cache Management | [2410.00428](https://arxiv.org/abs/2410.00428) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_layerkv_manager.cpp` | full |
+| 16 | InfiniGen: Efficient Generative Inference of Large Language Models with Dynamic KV Cache Management | [2406.19707](https://arxiv.org/abs/2406.19707) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_infinigen_prefetch.cpp` | full |
 
-manifest papers implemented: 31 / 200
+manifest papers implemented: 32 / 200

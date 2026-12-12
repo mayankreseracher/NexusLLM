@@ -526,4 +526,19 @@ private:
     std::vector<bool> on_gpu_;
 };
 
+// InfiniGen (arXiv:2406.19707, manifest id 16, Bucket 1):
+// Speculative partial-channel KV prefetching for offloaded KV caches (Sec. 3).
+struct InfiniGenConfig {
+    bool enabled = false;        // Default-off
+    size_t skew_top_k_dims = 4;  // Number of high-magnitude channels used for speculative scoring
+    size_t budget_tokens = 16;   // Number of top tokens to prefetch
+};
+
+std::vector<size_t> infinigen_speculative_prefetch(
+    const std::vector<float>& q,
+    const std::vector<float>& k_cache,
+    size_t head_dim,
+    const InfiniGenConfig& cfg
+);
+
 } // namespace nexus

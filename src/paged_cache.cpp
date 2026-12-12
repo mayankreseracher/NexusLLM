@@ -809,4 +809,49 @@ size_t LayerKVManager::gpu_layer_count() const {
     return cnt;
 }
 
+// ============================================================================
+// InfiniGen (arXiv:2406.19707, manifest id 16, Bucket 1):
+// Speculative partial-channel KV prefetching for offloaded KV caches (Sec. 3).
+// ============================================================================
+std::vector<size_t> infinigen_speculative_prefetch(
+    const std::vector<float>& q,
+    const std::vector<float>& k_cache,
+    size_t head_dim,
+    const InfiniGenConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || q.size() != head_dim || k_cache.empty() || (k_cache.size() % head_dim) != 0) {
+        return {};
+    }
+    const size_t seq_len = k_cache.size() / head_dim;
+    const size_t k_dims = std::min(cfg.skew_top_k_dims, head_dim);
+
+    // Select top-k_dims channels by |q[d]|
+    std::vector<std::pair<float, size_t>> q_mag;
+    q_mag.reserve(head_dim);
+    for (size_t d = 0; d < head_dim; ++d) q_mag.emplace_back(std::fabs(q[d]), d);
+    std::partial_sort(q_mag.begin(), q_mag.begin() + k_dims, q_mag.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    // Speculatively score all tokens using only the top-k_dims channels
+    std::vector<std::pair<float, size_t>> tok_scores;
+    tok_scores.reserve(seq_len);
+    for (size_t t = 0; t < seq_len; ++t) {
+        const float* k_t = k_cache.data() + t * head_dim;
+        float s = 0.0f;
+        for (size_t i = 0; i < k_dims; ++i) {
+            const size_t d = q_mag[i].second;
+            s += q[d] * k_t[d];
+        }
+        tok_scores.emplace_back(s, t);
+    }
+
+    const size_t budget = std::min(cfg.budget_tokens, seq_len);
+    std::partial_sort(tok_scores.begin(), tok_scores.begin() + budget, tok_scores.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> out;
+    out.reserve(budget);
+    for (size_t i = 0; i < budget; ++i) out.push_back(tok_scores[i].second);
+    return out;
+}
+
 } // namespace nexus
