@@ -342,6 +342,34 @@ class SpectrumKVTransferPlanner:
         high_set = set(ranked[:k_high])
         return [16 if i in high_set else 4 for i in range(n)]
 
+
+# ============================================================================
+# SLO-Aware Compute Resource Allocation (arXiv:2603.04716, manifest id 120, Bucket 5):
+# Minimum (N_p, N_d) worker provisioning for TTFT/TPOT SLOs (Sec. 3).
+# ============================================================================
+class SLOResourceConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class SLOResourceAllocator:
+    def __init__(self, cfg: SLOResourceConfig | None = None):
+        self.cfg = cfg or SLOResourceConfig()
+
+    def min_workers(
+        self,
+        arrival_rps: float,
+        prefill_service_ms: float,
+        decode_tokens: int,
+        tpot_ms: float,
+    ) -> tuple | None:
+        if not self.cfg.enabled or arrival_rps <= 0.0:
+            return None
+        import math
+        n_p = max(1, math.ceil(arrival_rps * (prefill_service_ms / 1000.0)))
+        n_d = max(1, math.ceil(arrival_rps * (decode_tokens * tpot_ms / 1000.0)))
+        return (n_p, n_d)
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,
