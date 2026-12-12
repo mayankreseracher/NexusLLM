@@ -471,4 +471,29 @@ float bayesian_moe_uncertainty(
     return static_cast<float>(total_var / static_cast<double>(dim));
 }
 
+
+// ============================================================================
+// Canonical Top-k MoE Routing (manifest id 101, Bucket 4)
+// ============================================================================
+std::vector<std::vector<size_t>> canonical_topk_route(
+    const std::vector<float>& router_logits,
+    size_t num_experts,
+    const CanonicalTopkConfig& cfg
+) {
+    if (!cfg.enabled || num_experts == 0 || router_logits.empty() || router_logits.size() % num_experts != 0) return {};
+    const size_t n_tok = router_logits.size() / num_experts;
+    const size_t k = std::min(cfg.top_k, num_experts);
+    std::vector<std::vector<size_t>> out;
+    for (size_t t = 0; t < n_tok; ++t) {
+        std::vector<size_t> idx(num_experts);
+        for (size_t i = 0; i < num_experts; ++i) idx[i] = i;
+        std::stable_sort(idx.begin(), idx.end(), [&](size_t a, size_t b) {
+            return router_logits[t * num_experts + a] > router_logits[t * num_experts + b];
+        });
+        idx.resize(k);
+        out.push_back(idx);
+    }
+    return out;
+}
+
 } // namespace nexus

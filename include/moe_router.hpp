@@ -189,4 +189,19 @@ float bayesian_moe_uncertainty(
     const BayesianMoeConfig& cfg
 );
 
+
+// Canonical top-k MoE routing (survey core, arXiv:2507.11181, manifest id 101, Bucket 4):
+// Per-token top-k expert selection by router logit with deterministic
+// tie-breaking (Sec. 2).
+struct CanonicalTopkConfig {
+    bool enabled = false;  // Default-off
+    size_t top_k = 2;
+};
+
+std::vector<std::vector<size_t>> canonical_topk_route(
+    const std::vector<float>& router_logits,  // [num_tokens x num_experts]
+    size_t num_experts,
+    const CanonicalTopkConfig& cfg
+);
+
 } // namespace nexus
