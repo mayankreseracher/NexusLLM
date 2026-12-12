@@ -210,4 +210,18 @@ std::vector<std::pair<size_t, size_t>> vision_mamba_scan_order(
     const VisionMambaConfig& cfg
 );
 
+
+// Differential Mamba (arXiv:2507.06204, manifest id 150, Bucket 6):
+// Differential common-mode cancellation: y = x - beta * mean(x), removing
+// the shared component that dominates SSM states (Sec. 3).
+struct DifferentialMambaConfig {
+    bool enabled = false;  // Default-off
+    float beta = 1.0f;
+};
+
+std::vector<float> differential_mamba_apply(
+    const std::vector<float>& x,
+    const DifferentialMambaConfig& cfg
+);
+
 } // namespace nexus

@@ -399,4 +399,21 @@ std::vector<std::pair<size_t, size_t>> vision_mamba_scan_order(
     return out;
 }
 
+
+// ============================================================================
+// Differential Mamba (arXiv:2507.06204, id 150, Bucket 6)
+// ============================================================================
+std::vector<float> differential_mamba_apply(
+    const std::vector<float>& x,
+    const DifferentialMambaConfig& cfg
+) {
+    if (!cfg.enabled || x.empty()) return x;
+    double mean = 0.0;
+    for (float v : x) mean += v;
+    mean /= static_cast<double>(x.size());
+    std::vector<float> out(x.size());
+    for (size_t i = 0; i < x.size(); ++i) out[i] = x[i] - cfg.beta * static_cast<float>(mean);
+    return out;
+}
+
 } // namespace nexus
