@@ -173,5 +173,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 106 | WDMoE: Wireless Distributed Mixture of Experts for Large Language Models | [2411.06681](https://arxiv.org/abs/2411.06681) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_wdmoe_routing.cpp` | full |
 | 107 | FactorLLM: Factorizing Knowledge via Mixture of Experts for Large Language Models | [2408.11855](https://arxiv.org/abs/2408.11855) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_factorllm.cpp` | full |
 | 108 | SciDFM: A Large Language Model with Mixture-of-Experts for Science | [2409.18412](https://arxiv.org/abs/2409.18412) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_scidfm_domain.cpp` | full |
+| 109 | MoELoRA: Contrastive Learning Guided Mixture of Experts on Parameter-Efficient Fine-Tuning for Large Language Models | [2402.12851](https://arxiv.org/abs/2402.12851) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_moelora_selection.cpp` | full |
 
-manifest papers implemented: 169 / 200
+manifest papers implemented: 170 / 200

@@ -631,4 +631,26 @@ std::vector<bool> scidfm_domain_mask(size_t domain_id, size_t num_experts, const
     return out;
 }
 
+
+// ============================================================================
+// MoELoRA Contrastive Selection (arXiv:2402.12851, id 109, Bucket 4)
+// ============================================================================
+int moelora_select_expert(
+    const std::vector<float>& task_similarities,
+    const MoeloraConfig& cfg
+) {
+    if (!cfg.enabled || task_similarities.size() < 2) return -1;
+    double sum = 0.0;
+    for (float s : task_similarities) sum += s;
+    const double n = static_cast<double>(task_similarities.size());
+    int best = -1;
+    double best_margin = -1e30;
+    for (size_t i = 0; i < task_similarities.size(); ++i) {
+        const double others = (sum - task_similarities[i]) / (n - 1.0);
+        const double margin = task_similarities[i] - others;
+        if (margin > best_margin) { best_margin = margin; best = static_cast<int>(i); }
+    }
+    return best;
+}
+
 } // namespace nexus

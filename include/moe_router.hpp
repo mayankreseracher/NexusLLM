@@ -304,4 +304,18 @@ struct SciDfmConfig {
 
 std::vector<bool> scidfm_domain_mask(size_t domain_id, size_t num_experts, const SciDfmConfig& cfg);
 
+
+// MoELoRA: Contrastive Learning Guided MoE on Parameter-Efficient Tuning
+// (arXiv:2402.12851, manifest id 109, Bucket 4):
+// Contrastive LoRA-expert selection: pick the expert maximizing the margin
+// between its task similarity and the mean similarity of the others (Sec. 3).
+struct MoeloraConfig {
+    bool enabled = false;  // Default-off
+};
+
+int moelora_select_expert(
+    const std::vector<float>& task_similarities,
+    const MoeloraConfig& cfg
+);
+
 } // namespace nexus
