@@ -277,4 +277,20 @@ int wdmoe_select_expert(
     const WdmoeRouteConfig& cfg
 );
 
+
+// FactorLLM: Factorizing Knowledge via Mixture of Experts
+// (arXiv:2408.11855, manifest id 107, Bucket 4):
+// Knowledge-factor combination: output is the router-weighted sum of
+// factor (expert) vectors (Sec. 3).
+struct FactorLlmConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> factorllm_combine(
+    const std::vector<float>& factor_weights,
+    const std::vector<float>& factor_vectors,  // [num_factors x dim]
+    size_t dim,
+    const FactorLlmConfig& cfg
+);
+
 } // namespace nexus

@@ -594,4 +594,24 @@ int wdmoe_select_expert(
     return best;
 }
 
+
+// ============================================================================
+// FactorLLM Knowledge Factorization (arXiv:2408.11855, id 107, Bucket 4)
+// ============================================================================
+std::vector<float> factorllm_combine(
+    const std::vector<float>& factor_weights,
+    const std::vector<float>& factor_vectors,
+    size_t dim,
+    const FactorLlmConfig& cfg
+) {
+    if (dim == 0) return {};
+    std::vector<float> out(dim, 0.0f);
+    if (!cfg.enabled) return out;
+    if (factor_vectors.size() != factor_weights.size() * dim) return out;
+    for (size_t f = 0; f < factor_weights.size(); ++f)
+        for (size_t d = 0; d < dim; ++d)
+            out[d] += factor_weights[f] * factor_vectors[f * dim + d];
+    return out;
+}
+
 } // namespace nexus
