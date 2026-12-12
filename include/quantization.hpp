@@ -113,6 +113,14 @@ struct BiasCompQuantConfig {
     int bits = 4;          // Target bitwidth
 };
 
+// CoreQ (arXiv:2602.05902, manifest id 51, Bucket 2):
+// Mismatch-corrected successive rounding for LLM quantization (Sec. 3).
+struct CoreQConfig {
+    bool enabled = false;  // Default-off
+    int bits = 4;          // Target bitwidth
+    int num_rounds = 2;    // Successive refinement rounds
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -311,6 +319,14 @@ public:
         const std::vector<float>& mean_x,
         const BiasCompQuantConfig& cfg,
         std::vector<float>& q_w_out
+    );
+
+    // CoreQ (arXiv:2602.05902, manifest id 51, Bucket 2):
+    // Mismatch-corrected successive rounding reducing dot-product output error.
+    static std::vector<float> coreq_successive_round(
+        const std::vector<float>& w,
+        const std::vector<float>& x,
+        const CoreQConfig& cfg
     );
 };
 

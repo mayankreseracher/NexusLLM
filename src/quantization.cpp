@@ -1366,4 +1366,49 @@ float QuantizationKernel::compute_bias_compensation(
     return static_cast<float>(delta_b);
 }
 
+// ============================================================================
+// CoreQ (arXiv:2602.05902, manifest id 51, Bucket 2):
+// Mismatch-corrected successive rounding for LLM quantization (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::coreq_successive_round(
+    const std::vector<float>& w,
+    const std::vector<float>& x,
+    const CoreQConfig& cfg
+) {
+    const size_t n = w.size();
+    if (!cfg.enabled || n == 0 || x.size() != n) {
+        return {};
+    }
+    float max_abs = 1e-8f;
+    for (float v : w) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = max_abs / static_cast<float>(qmax);
+
+    auto quant_scalar = [&](float val) -> float {
+        float q = std::round(val / scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+        return q * scale;
+    };
+
+    std::vector<float> q(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) q[i] = quant_scalar(w[i]);
+
+    // Successive mismatch correction: adjust each coordinate to minimize |<w - q, x>|
+    for (int r = 0; r < cfg.num_rounds; ++r) {
+        double mismatch = 0.0;
+        for (size_t i = 0; i < n; ++i) mismatch += static_cast<double>(w[i] - q[i]) * x[i];
+        for (size_t i = 0; i < n; ++i) {
+            if (std::fabs(x[i]) < 1e-8f) continue;
+            float target_q = q[i] + static_cast<float>(mismatch / x[i]);
+            float cand = quant_scalar(target_q);
+            double new_mismatch = mismatch - static_cast<double>(cand - q[i]) * x[i];
+            if (std::fabs(new_mismatch) < std::fabs(mismatch)) {
+                q[i] = cand;
+                mismatch = new_mismatch;
+            }
+        }
+    }
+    return q;
+}
+
 } // namespace nexus

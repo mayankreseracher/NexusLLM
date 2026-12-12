@@ -93,5 +93,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 186 | INT-FlashAttention: Enabling Flash Attention for INT8 Quantization | [2409.16997](https://arxiv.org/abs/2409.16997) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_int_flash_attention.cpp` | full |
 | 194 | FlashMask: Efficient and Rich Mask Extension of FlashAttention | [2410.01359](https://arxiv.org/abs/2410.01359) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_flashmask_decode.cpp` | full |
 | 198 | LampAttention: Look-Ahead Mixed-Precision FlashAttention for Dedicated Accelerators | [2609.39361](https://arxiv.org/abs/2609.39361) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_lamp_attention.cpp` | full |
+| 51 | CoreQ: Mismatch-Corrected Successive Rounding for LLM Quantization | [2602.05902](https://arxiv.org/abs/2602.05902) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_coreq_rounding.cpp` | full |
 
-manifest papers implemented: 89 / 200
+manifest papers implemented: 90 / 200
