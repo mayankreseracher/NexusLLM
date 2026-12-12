@@ -149,4 +149,18 @@ std::vector<bool> hybrid_channel_gate(
     const MambaCspConfig& cfg
 );
 
+
+// Audio Mamba: Bidirectional SSM for Audio (arXiv:2406.03344, manifest id 146, Bucket 6):
+// Bidirectional exponential smoothing: forward and backward decayed
+// accumulations are averaged, giving a symmetric non-causal context (Sec. 3).
+struct AudioMambaConfig {
+    bool enabled = false;  // Default-off
+    float decay = 0.5f;
+};
+
+std::vector<float> bidirectional_audio_smooth(
+    const std::vector<float>& x,
+    const AudioMambaConfig& cfg
+);
+
 } // namespace nexus

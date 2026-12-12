@@ -179,5 +179,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 143 | Fine-Tuning Without Forgetting In-Context Learning: A Theoretical Analysis of Linear Attention Models | [2602.23197](https://arxiv.org/abs/2602.23197) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_linear_attention_forgetting.cpp` | full |
 | 144 | RWKV-PCSSC: Exploring RWKV Model for Point Cloud Semantic Scene Completion | [2511.09878](https://arxiv.org/abs/2511.09878) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_rwkv_pointcloud_mix.cpp` | full |
 | 145 | MambaCSP: Hybrid-Attention State Space Models for Hardware-Efficient Channel State Prediction | [2604.21957](https://arxiv.org/abs/2604.21957) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambacsp_channel_gate.cpp` | full |
+| 146 | Audio Mamba: Bidirectional State Space Model for Audio Representation Learning | [2406.03344](https://arxiv.org/abs/2406.03344) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_audio_mamba_bidir.cpp` | full |
 
-manifest papers implemented: 175 / 200
+manifest papers implemented: 176 / 200

@@ -325,4 +325,22 @@ std::vector<bool> hybrid_channel_gate(
     return out;
 }
 
+
+// ============================================================================
+// Audio Mamba Bidirectional Smoothing (arXiv:2406.03344, id 146, Bucket 6)
+// ============================================================================
+std::vector<float> bidirectional_audio_smooth(
+    const std::vector<float>& x,
+    const AudioMambaConfig& cfg
+) {
+    if (!cfg.enabled || x.empty()) return x;
+    const float d = std::max(0.0f, std::min(0.999f, cfg.decay));
+    const size_t n = x.size();
+    std::vector<float> f(n), b(n), y(n);
+    for (size_t i = 0; i < n; ++i) f[i] = x[i] + (i > 0 ? d * f[i - 1] : 0.0f);
+    for (size_t i = n; i-- > 0;) b[i] = x[i] + (i + 1 < n ? d * b[i + 1] : 0.0f);
+    for (size_t i = 0; i < n; ++i) y[i] = 0.5f * (f[i] + b[i]);
+    return y;
+}
+
 } // namespace nexus
