@@ -940,4 +940,23 @@ std::vector<size_t> hybridkv_select_tokens(
     const HybridKVConfig& cfg
 );
 
+// Multi-LoRA and KV Cache Management (arXiv:2505.03756, manifest id 30, Bucket 1):
+// Joint GPU memory partitioning between LoRA adapter blocks and KV cache blocks.
+struct MultiLoRAKVConfig {
+    bool enabled = false;                 // Default-off
+    size_t total_gpu_blocks = 128;
+    float lora_reservation_ratio = 0.2f;  // Fraction reserved for LoRA weights
+};
+
+struct MultiLoRAKVAllocation {
+    size_t lora_blocks = 0;
+    size_t kv_blocks = 0;
+    size_t admitted_requests = 0;
+};
+
+MultiLoRAKVAllocation plan_multilora_kv_allocation(
+    const std::vector<size_t>& request_kv_demands,
+    const MultiLoRAKVConfig& cfg
+);
+
 } // namespace nexus

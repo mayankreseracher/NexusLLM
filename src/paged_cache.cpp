@@ -1753,4 +1753,31 @@ std::vector<size_t> hybridkv_select_tokens(
     return out;
 }
 
+// ============================================================================
+// Multi-LoRA and KV Cache Management (arXiv:2505.03756, manifest id 30, Bucket 1):
+// Joint GPU memory partitioning between LoRA adapter blocks and KV cache blocks.
+// ============================================================================
+MultiLoRAKVAllocation plan_multilora_kv_allocation(
+    const std::vector<size_t>& request_kv_demands,
+    const MultiLoRAKVConfig& cfg
+) {
+    MultiLoRAKVAllocation alloc;
+    if (!cfg.enabled || cfg.total_gpu_blocks == 0) {
+        return alloc;
+    }
+    const float ratio = std::max(0.0f, std::min(1.0f, cfg.lora_reservation_ratio));
+    alloc.lora_blocks = static_cast<size_t>(std::floor(static_cast<float>(cfg.total_gpu_blocks) * ratio));
+    alloc.kv_blocks = cfg.total_gpu_blocks - alloc.lora_blocks;
+    size_t used_kv = 0;
+    for (size_t req : request_kv_demands) {
+        if (used_kv + req <= alloc.kv_blocks) {
+            used_kv += req;
+            ++alloc.admitted_requests;
+        } else {
+            break;
+        }
+    }
+    return alloc;
+}
+
 } // namespace nexus
