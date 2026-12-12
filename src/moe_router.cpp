@@ -510,4 +510,28 @@ std::vector<bool> lemoe_edit_mask(
     return out;
 }
 
+
+// ============================================================================
+// EvoMoE Expert Evolution (arXiv:2505.23830, id 103, Bucket 4)
+// ============================================================================
+std::vector<bool> evomoe_active_mask(
+    const std::vector<float>& expert_usages,
+    const EvomoeConfig& cfg
+) {
+    if (!cfg.enabled || expert_usages.empty()) return std::vector<bool>(expert_usages.size(), true);
+    double total = 0.0;
+    size_t argmax = 0;
+    for (size_t i = 0; i < expert_usages.size(); ++i) {
+        total += std::max(0.0f, expert_usages[i]);
+        if (expert_usages[i] > expert_usages[argmax]) argmax = i;
+    }
+    std::vector<bool> out(expert_usages.size(), true);
+    if (total <= 0.0) return out;
+    for (size_t i = 0; i < expert_usages.size(); ++i) {
+        const double frac = std::max(0.0f, expert_usages[i]) / total;
+        out[i] = (frac >= cfg.retire_threshold) || (i == argmax);
+    }
+    return out;
+}
+
 } // namespace nexus

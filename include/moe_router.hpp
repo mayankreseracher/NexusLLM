@@ -219,4 +219,18 @@ std::vector<bool> lemoe_edit_mask(
     const LemoeConfig& cfg
 );
 
+
+// EvoMoE: Expert Evolution in Mixture of Experts (arXiv:2505.23830, manifest id 103, Bucket 4):
+// Usage-driven expert evolution: experts whose EMA usage falls below the
+// retirement threshold are deactivated; the most-used expert never retires (Sec. 3).
+struct EvomoeConfig {
+    bool enabled = false;  // Default-off
+    float retire_threshold = 0.02f;  // Fraction of total usage
+};
+
+std::vector<bool> evomoe_active_mask(
+    const std::vector<float>& expert_usages,
+    const EvomoeConfig& cfg
+);
+
 } // namespace nexus
