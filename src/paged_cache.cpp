@@ -923,4 +923,39 @@ std::vector<float> kvlink_reposition_rope_key(
     return out;
 }
 
+// ============================================================================
+// G-KV (arXiv:2512.00504, manifest id 40, Bucket 1):
+// Decoding-time KV cache eviction with global-attention EMA scoring (Sec. 3).
+// ============================================================================
+GKVTracker::GKVTracker(const GKVConfig& cfg) : cfg_(cfg) {}
+
+void GKVTracker::update_step(const std::vector<float>& step_attn) {
+    if (!cfg_.enabled) return;
+    if (global_scores_.size() < step_attn.size()) {
+        global_scores_.resize(step_attn.size(), 0.0f);
+    }
+    const float a = cfg_.ema_alpha;
+    for (size_t i = 0; i < step_attn.size(); ++i) {
+        global_scores_[i] = (1.0f - a) * global_scores_[i] + a * step_attn[i];
+    }
+}
+
+std::vector<size_t> GKVTracker::select_retained() const {
+    if (!cfg_.enabled || global_scores_.empty() || cfg_.budget == 0) {
+        return {};
+    }
+    const size_t n = global_scores_.size();
+    const size_t k = std::min(cfg_.budget, n);
+    std::vector<std::pair<float, size_t>> scored;
+    scored.reserve(n);
+    for (size_t i = 0; i < n; ++i) scored.emplace_back(global_scores_[i], i);
+    std::partial_sort(scored.begin(), scored.begin() + k, scored.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> out;
+    out.reserve(k);
+    for (size_t i = 0; i < k; ++i) out.push_back(scored[i].second);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace nexus

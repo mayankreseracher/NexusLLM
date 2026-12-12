@@ -575,4 +575,24 @@ std::vector<float> kvlink_reposition_rope_key(
     const KVLinkConfig& cfg
 );
 
+// G-KV (arXiv:2512.00504, manifest id 40, Bucket 1):
+// Decoding-time KV cache eviction with global-attention EMA scoring (Sec. 3).
+struct GKVConfig {
+    bool enabled = false;    // Default-off
+    size_t budget = 16;      // Maximum retained tokens
+    float ema_alpha = 0.3f;  // EMA smoothing factor
+};
+
+class GKVTracker {
+public:
+    explicit GKVTracker(const GKVConfig& cfg = GKVConfig{});
+
+    void update_step(const std::vector<float>& step_attn);
+    std::vector<size_t> select_retained() const;
+
+private:
+    GKVConfig cfg_;
+    std::vector<float> global_scores_;
+};
+
 } // namespace nexus

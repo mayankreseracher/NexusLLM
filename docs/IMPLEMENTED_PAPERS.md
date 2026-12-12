@@ -40,5 +40,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 171 | TurboSpec: Closed-loop Speculation Control System for Optimizing LLM Serving Goodput | [2406.14066](https://arxiv.org/abs/2406.14066) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_turbospec_controller.py` | full |
 | 18 | KV-CAR: KV Cache Compression using Autoencoders and KV Reuse in Large Language Models | [2512.06727](https://arxiv.org/abs/2512.06727) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvcar_autoencoder.cpp` | full |
 | 7 | KVLink: Accelerating Large Language Models via Efficient KV Cache Reuse | [2502.16002](https://arxiv.org/abs/2502.16002) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvlink_rope.cpp` | full |
+| 40 | G-KV: Decoding-Time KV Cache Eviction with Global Attention | [2512.00504](https://arxiv.org/abs/2512.00504) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_gkv_eviction.cpp` | full |
 
-manifest papers implemented: 36 / 200
+manifest papers implemented: 37 / 200
