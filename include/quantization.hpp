@@ -89,6 +89,15 @@ struct SpinQuantConfig {
     float lr = 0.05f;            // Rotation step size
 };
 
+// KurTail (arXiv:2503.01483, manifest id 69, Bucket 2):
+// Kurtosis-guided outlier clipping for low-bit LLM quantization (Sec. 3).
+struct KurTailConfig {
+    bool enabled = false;             // Default-off
+    int bits = 4;                     // Target bitwidth
+    float kurtosis_threshold = 3.5f;  // Heavy-tail threshold
+    float clip_ratio = 0.5f;          // Clipping factor applied when kurtosis > threshold
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -259,6 +268,14 @@ public:
     static std::vector<float> spinquant_optimize_rotation(
         const std::vector<float>& x,
         const SpinQuantConfig& cfg = SpinQuantConfig{}
+    );
+
+    // KurTail (arXiv:2503.01483, manifest id 69, Bucket 2):
+    // Compute kurtosis and apply kurtosis-guided clipping + symmetric quantization.
+    static float compute_kurtosis(const std::vector<float>& x);
+    static std::vector<float> kurtail_quantize(
+        const std::vector<float>& x,
+        const KurTailConfig& cfg = KurTailConfig{}
     );
 };
 

@@ -1241,4 +1241,53 @@ std::vector<float> QuantizationKernel::spinquant_optimize_rotation(
     return R;
 }
 
+// ============================================================================
+// KurTail (arXiv:2503.01483, manifest id 69, Bucket 2):
+// Kurtosis-guided outlier clipping for low-bit LLM quantization (Sec. 3).
+// ============================================================================
+float QuantizationKernel::compute_kurtosis(const std::vector<float>& x) {
+    const size_t n = x.size();
+    if (n < 2) return 0.0f;
+    double mean = 0.0;
+    for (float v : x) mean += v;
+    mean /= static_cast<double>(n);
+
+    double m2 = 0.0, m4 = 0.0;
+    for (float v : x) {
+        double d = v - mean;
+        double d2 = d * d;
+        m2 += d2;
+        m4 += d2 * d2;
+    }
+    m2 /= static_cast<double>(n);
+    m4 /= static_cast<double>(n);
+    if (m2 < 1e-12) return 0.0f;
+    return static_cast<float>(m4 / (m2 * m2));
+}
+
+std::vector<float> QuantizationKernel::kurtail_quantize(
+    const std::vector<float>& x,
+    const KurTailConfig& cfg
+) {
+    if (!cfg.enabled || x.empty()) {
+        return {};
+    }
+    const float kurt = compute_kurtosis(x);
+    float max_abs = 1e-8f;
+    for (float v : x) max_abs = std::max(max_abs, std::fabs(v));
+
+    const float clip_max = (kurt > cfg.kurtosis_threshold) ? (max_abs * cfg.clip_ratio) : max_abs;
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = clip_max / static_cast<float>(qmax);
+
+    std::vector<float> out(x.size(), 0.0f);
+    for (size_t i = 0; i < x.size(); ++i) {
+        float clamped = std::max(-clip_max, std::min(clip_max, x[i]));
+        float q = std::round(clamped / scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+        out[i] = q * scale;
+    }
+    return out;
+}
+
 } // namespace nexus
