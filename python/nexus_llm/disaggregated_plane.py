@@ -833,3 +833,27 @@ class AttentionFfnPlacer:
                 counts["OTHER_NODE"] += 1
         return counts
 
+
+
+class RevisitedDisaggConfig:
+    def __init__(self, enabled: bool = False, energy_weight: float = 0.5):
+        self.enabled = enabled
+        self.energy_weight = energy_weight
+
+
+class RevisitedDisaggregationEvaluator:
+    """Revisiting disaggregated serving under performance + energy: weighted
+    combined-cost comparison of colocated vs disaggregated configurations (Sec. 3)."""
+    def __init__(self, cfg: RevisitedDisaggConfig | None = None):
+        self.cfg = cfg or RevisitedDisaggConfig()
+
+    def evaluate(self, colocated_latency_s: float, colocated_energy_j: float,
+                 disagg_latency_s: float, disagg_energy_j: float) -> Dict[str, Any] | None:
+        if not self.cfg.enabled:
+            return None
+        w = max(0.0, min(1.0, self.cfg.energy_weight))
+        def score(lat: float, energy: float) -> float:
+            return (1.0 - w) * lat + w * energy * 0.001
+        cs, ds = score(colocated_latency_s, colocated_energy_j), score(disagg_latency_s, disagg_energy_j)
+        return {"colocated_score": cs, "disaggregated_score": ds, "prefer_disaggregated": ds < cs}
+
