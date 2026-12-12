@@ -362,4 +362,24 @@ std::vector<float> bimamba_plus_scan(
     return y;
 }
 
+
+// ============================================================================
+// Mamba-in-Mamba Nested Scan (arXiv:2403.02148, id 148, Bucket 6)
+// ============================================================================
+std::vector<float> mamba_in_mamba_context(
+    const std::vector<float>& x,
+    const MimIstdConfig& cfg
+) {
+    if (!cfg.enabled || x.empty() || cfg.block == 0) return x;
+    std::vector<float> out = x;
+    for (size_t base = 0; base < x.size(); base += cfg.block) {
+        const size_t end = std::min(x.size(), base + cfg.block);
+        double m = 0.0;
+        for (size_t i = base; i < end; ++i) m += x[i];
+        m /= static_cast<double>(end - base);
+        for (size_t i = base; i < end; ++i) out[i] = x[i] + cfg.residual_scale * static_cast<float>(m);
+    }
+    return out;
+}
+
 } // namespace nexus

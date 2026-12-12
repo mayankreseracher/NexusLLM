@@ -179,4 +179,20 @@ std::vector<float> bimamba_plus_scan(
     const BimambaPlusConfig& cfg
 );
 
+
+// MiM-ISTD: Mamba-in-Mamba for Infrared Small Target Detection
+// (arXiv:2403.02148, manifest id 148, Bucket 6):
+// Nested coarse-to-fine scan: block-average the sequence (outer Mamba),
+// then add the upsampled coarse context back to the fine tokens (inner) (Sec. 3).
+struct MimIstdConfig {
+    bool enabled = false;  // Default-off
+    size_t block = 2;
+    float residual_scale = 0.5f;
+};
+
+std::vector<float> mamba_in_mamba_context(
+    const std::vector<float>& x,
+    const MimIstdConfig& cfg
+);
+
 } // namespace nexus
