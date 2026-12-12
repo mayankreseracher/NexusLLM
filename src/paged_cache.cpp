@@ -1565,4 +1565,36 @@ std::vector<size_t> viscache_prune_visual_tokens(
     return kept;
 }
 
+// ============================================================================
+// SGD-KV (arXiv:2609.03235, manifest id 25, Bucket 1):
+// Summarization-guided KV cache compression (summary vector + exact recent window, Sec. 3).
+// ============================================================================
+std::vector<float> sgdkv_compress_segment(
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const SGDKVConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || kv_seq.empty() || (kv_seq.size() % head_dim) != 0) {
+        return {};
+    }
+    const size_t seq_len = kv_seq.size() / head_dim;
+    if (seq_len <= cfg.recent_window) {
+        return kv_seq;
+    }
+    const size_t old_len = seq_len - cfg.recent_window;
+    std::vector<float> out((1 + cfg.recent_window) * head_dim, 0.0f);
+    // Summarize [0 .. old_len - 1] into 1 summary vector
+    for (size_t t = 0; t < old_len; ++t) {
+        for (size_t d = 0; d < head_dim; ++d) {
+            out[d] += kv_seq[t * head_dim + d];
+        }
+    }
+    for (size_t d = 0; d < head_dim; ++d) {
+        out[d] /= static_cast<float>(old_len);
+    }
+    // Copy recent_window exact vectors
+    std::copy(kv_seq.begin() + old_len * head_dim, kv_seq.end(), out.begin() + head_dim);
+    return out;
+}
+
 } // namespace nexus

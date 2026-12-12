@@ -841,4 +841,17 @@ std::vector<size_t> viscache_prune_visual_tokens(
     const VisCacheConfig& cfg
 );
 
+// SGD-KV (arXiv:2609.03235, manifest id 25, Bucket 1):
+// Summarization-guided KV cache compression (summary vector + exact recent window, Sec. 3).
+struct SGDKVConfig {
+    bool enabled = false;      // Default-off
+    size_t recent_window = 2;  // Recent tokens kept exact
+};
+
+std::vector<float> sgdkv_compress_segment(
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const SGDKVConfig& cfg
+);
+
 } // namespace nexus
