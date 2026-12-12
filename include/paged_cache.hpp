@@ -368,4 +368,35 @@ private:
     bool turboquant_keep_fp32_k_ = false;
 };
 
+// vAttention (arXiv:2405.04437, manifest id 1, Bucket 1):
+// Virtual-memory-backed contiguous KV-cache abstraction with on-demand physical page mapping (Sec. 3).
+struct VAttentionConfig {
+    bool enabled = false;             // Default-off
+    size_t virtual_page_size = 16;    // Tokens per virtual/physical page
+    size_t max_virtual_tokens = 4096; // Reserved contiguous virtual span per sequence
+};
+
+class VAttentionVirtualMapper {
+public:
+    explicit VAttentionVirtualMapper(const VAttentionConfig& cfg = VAttentionConfig{});
+
+    // Reserve a contiguous virtual address span for `seq_id` and map initial physical pages.
+    bool reserve_sequence(uint64_t seq_id, size_t initial_tokens, PagedKVCacheManager& pool);
+
+    // Grow sequence to `new_total_tokens`, mapping physical pages on demand.
+    bool grow_sequence(uint64_t seq_id, size_t new_total_tokens, PagedKVCacheManager& pool);
+
+    // Release all mapped physical pages and virtual reservation for `seq_id`.
+    void release_sequence(uint64_t seq_id, PagedKVCacheManager& pool);
+
+    // Translate virtual token index -> physical block ID (-1 if unmapped).
+    int32_t resolve_physical_block(uint64_t seq_id, size_t virtual_token_idx) const;
+
+    size_t mapped_page_count(uint64_t seq_id) const;
+
+private:
+    VAttentionConfig cfg_;
+    std::unordered_map<uint64_t, std::vector<int32_t>> seq_virtual_to_physical_;
+};
+
 } // namespace nexus

@@ -410,4 +410,67 @@ double PagedKVCacheManager::get_prefix_hit_rate() const {
     return static_cast<double>(total_prefix_hits_.load(std::memory_order_relaxed)) / static_cast<double>(reqs);
 }
 
+// ============================================================================
+// vAttention (arXiv:2405.04437, manifest id 1, Bucket 1):
+// Virtual-memory-backed contiguous KV-cache abstraction with on-demand physical mapping (Sec. 3).
+// ============================================================================
+VAttentionVirtualMapper::VAttentionVirtualMapper(const VAttentionConfig& cfg) : cfg_(cfg) {}
+
+bool VAttentionVirtualMapper::reserve_sequence(uint64_t seq_id, size_t initial_tokens, PagedKVCacheManager& pool) {
+    if (!cfg_.enabled || initial_tokens > cfg_.max_virtual_tokens) {
+        return false;
+    }
+    const size_t pages_needed = (initial_tokens + cfg_.virtual_page_size - 1) / cfg_.virtual_page_size;
+    auto blocks = pool.allocate_blocks(pages_needed, seq_id);
+    if (blocks.size() < pages_needed) {
+        if (!blocks.empty()) pool.release_blocks(blocks);
+        return false;
+    }
+    seq_virtual_to_physical_[seq_id] = std::move(blocks);
+    return true;
+}
+
+bool VAttentionVirtualMapper::grow_sequence(uint64_t seq_id, size_t new_total_tokens, PagedKVCacheManager& pool) {
+    if (!cfg_.enabled || new_total_tokens > cfg_.max_virtual_tokens) {
+        return false;
+    }
+    auto it = seq_virtual_to_physical_.find(seq_id);
+    if (it == seq_virtual_to_physical_.end()) {
+        return reserve_sequence(seq_id, new_total_tokens, pool);
+    }
+    const size_t pages_needed = (new_total_tokens + cfg_.virtual_page_size - 1) / cfg_.virtual_page_size;
+    if (pages_needed <= it->second.size()) {
+        return true;
+    }
+    const size_t extra = pages_needed - it->second.size();
+    auto more = pool.allocate_blocks(extra, seq_id);
+    if (more.size() < extra) {
+        if (!more.empty()) pool.release_blocks(more);
+        return false;
+    }
+    it->second.insert(it->second.end(), more.begin(), more.end());
+    return true;
+}
+
+void VAttentionVirtualMapper::release_sequence(uint64_t seq_id, PagedKVCacheManager& pool) {
+    auto it = seq_virtual_to_physical_.find(seq_id);
+    if (it != seq_virtual_to_physical_.end()) {
+        pool.release_blocks(it->second);
+        seq_virtual_to_physical_.erase(it);
+    }
+}
+
+int32_t VAttentionVirtualMapper::resolve_physical_block(uint64_t seq_id, size_t virtual_token_idx) const {
+    auto it = seq_virtual_to_physical_.find(seq_id);
+    if (it == seq_virtual_to_physical_.end()) return -1;
+    const size_t page_idx = virtual_token_idx / cfg_.virtual_page_size;
+    if (page_idx >= it->second.size()) return -1;
+    return it->second[page_idx];
+}
+
+size_t VAttentionVirtualMapper::mapped_page_count(uint64_t seq_id) const {
+    auto it = seq_virtual_to_physical_.find(seq_id);
+    return (it != seq_virtual_to_physical_.end()) ? it->second.size() : 0;
+}
+
 } // namespace nexus
