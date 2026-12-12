@@ -201,5 +201,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 195 | H-FA: A Hybrid Floating-Point and Logarithmic Approach to Hardware Accelerated FlashAttention | [2511.00295](https://arxiv.org/abs/2511.00295) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_hybrid_float_log_exp.cpp` | full |
 | 196 | FlashAttention on a Napkin: A Diagrammatic Approach to Deep Learning IO-Awareness | [2412.03317](https://arxiv.org/abs/2412.03317) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_flashattention_io_cost.cpp` | full |
 | 197 | Broken Symmetry in BF16 Attention: Why FlashAttention Gradients Blow Up Late in Training | [2609.34272](https://arxiv.org/abs/2609.34272) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_bf16_asymmetry.cpp` | full |
+| 199 | Reorienting the Vector Axis: Restructuring FlashAttention for Long-Vector Processors | [2610.29489](https://arxiv.org/abs/2610.29489) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_reorient_vector_axis.cpp` | full |
 
-manifest papers implemented: 197 / 200
+manifest papers implemented: 198 / 200

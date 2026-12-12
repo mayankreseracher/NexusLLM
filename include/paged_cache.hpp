@@ -1151,4 +1151,20 @@ struct Bf16RoundConfig {
 
 float bf16_round_nearest_even(float x, const Bf16RoundConfig& cfg);
 
+
+// Reorienting the Vector Axis for Long-Vector FlashAttention
+// (arXiv:2610.29489, manifest id 199, Bucket 8):
+// Tile reorientation: transpose a [rows x cols] tile to [cols x rows] so
+// long-vector lanes map to the contiguous axis (Sec. 3).
+struct ReorientConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> reorient_tile(
+    const std::vector<float>& tile,
+    size_t rows,
+    size_t cols,
+    const ReorientConfig& cfg
+);
+
 } // namespace nexus

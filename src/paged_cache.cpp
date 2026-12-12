@@ -2107,4 +2107,22 @@ float bf16_round_nearest_even(float x, const Bf16RoundConfig& cfg) {
     return out;
 }
 
+
+// ============================================================================
+// Long-Vector Tile Reorientation (arXiv:2610.29489, id 199, Bucket 8)
+// ============================================================================
+std::vector<float> reorient_tile(
+    const std::vector<float>& tile,
+    size_t rows,
+    size_t cols,
+    const ReorientConfig& cfg
+) {
+    if (!cfg.enabled || tile.size() != rows * cols) return tile;
+    std::vector<float> out(rows * cols);
+    for (size_t r = 0; r < rows; ++r)
+        for (size_t c = 0; c < cols; ++c)
+            out[c * rows + r] = tile[r * cols + c];
+    return out;
+}
+
 } // namespace nexus
