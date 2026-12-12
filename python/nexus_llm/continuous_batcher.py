@@ -304,3 +304,30 @@ class TurboSpecController:
         else:
             new_gamma = current_gamma
         return max(self.cfg.min_gamma, min(self.cfg.max_gamma, new_gamma))
+
+
+# ============================================================================
+# Conveyor (arXiv:2406.00059, manifest id 161, Bucket 7):
+# Tool-aware LLM serving with early partial tool-call dispatch (Sec. 3).
+# ============================================================================
+class ConveyorConfig:
+    def __init__(self, enabled: bool = False, start_tag: str = "<tool>", end_tag: str = "</tool>"):
+        self.enabled = enabled
+        self.start_tag = start_tag
+        self.end_tag = end_tag
+
+
+class ConveyorToolScheduler:
+    def __init__(self, cfg: ConveyorConfig | None = None):
+        self.cfg = cfg or ConveyorConfig()
+
+    def extract_ready_tool_call(self, stream_buffer: str) -> str | None:
+        if not self.cfg.enabled:
+            return None
+        s_idx = stream_buffer.find(self.cfg.start_tag)
+        if s_idx == -1:
+            return None
+        e_idx = stream_buffer.find(self.cfg.end_tag, s_idx + len(self.cfg.start_tag))
+        if e_idx == -1:
+            return None
+        return stream_buffer[s_idx + len(self.cfg.start_tag) : e_idx]

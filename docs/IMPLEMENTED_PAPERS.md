@@ -49,5 +49,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 19 | Lossless KV Cache Compression to 2% | [2410.15252](https://arxiv.org/abs/2410.15252) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_lossless_kv_2pct.cpp` | full |
 | 15 | Residual vector quantization for KV cache compression in large language model | [2410.15704](https://arxiv.org/abs/2410.15704) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_residual_vq.cpp` | full |
 | 33 | CSKV: Training-Efficient Channel Shrinking for KV Cache in Long-Context Scenarios | [2409.10593](https://arxiv.org/abs/2409.10593) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_cskv_shrinking.cpp` | full |
+| 161 | Conveyor: Efficient Tool-aware LLM Serving with Tool Partial Execution | [2406.00059](https://arxiv.org/abs/2406.00059) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_conveyor_scheduler.py` | full |
 
-manifest papers implemented: 45 / 200
+manifest papers implemented: 46 / 200
