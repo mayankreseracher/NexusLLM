@@ -95,5 +95,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 198 | LampAttention: Look-Ahead Mixed-Precision FlashAttention for Dedicated Accelerators | [2609.39361](https://arxiv.org/abs/2609.39361) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_lamp_attention.cpp` | full |
 | 51 | CoreQ: Mismatch-Corrected Successive Rounding for LLM Quantization | [2602.05902](https://arxiv.org/abs/2602.05902) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_coreq_rounding.cpp` | full |
 | 64 | MosaicQuant: Inlier-Outlier Disaggregation for Unified 4-Bit LLM Quantization | [2606.15652](https://arxiv.org/abs/2606.15652) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_mosaic_quant.cpp` | full |
+| 58 | SpectrumQuant: Spectrum Alignment for LLM Quantization | [2610.20303](https://arxiv.org/abs/2610.20303) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_spectrum_quant.cpp` | full |
 
-manifest papers implemented: 91 / 200
+manifest papers implemented: 92 / 200

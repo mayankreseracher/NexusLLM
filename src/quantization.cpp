@@ -1453,4 +1453,35 @@ std::vector<float> QuantizationKernel::mosaic_quantize(
     return out;
 }
 
+// ============================================================================
+// SpectrumQuant (arXiv:2610.20303, manifest id 58, Bucket 2):
+// Spectral variance alignment + low-bit quantization (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::spectrum_align_quantize(
+    const std::vector<float>& x,
+    const std::vector<float>& channel_scales,
+    const SpectrumQuantConfig& cfg
+) {
+    const size_t n = x.size();
+    if (!cfg.enabled || n == 0 || channel_scales.size() != n) {
+        return {};
+    }
+    std::vector<float> aligned(n, 0.0f);
+    float max_abs = 1e-8f;
+    for (size_t i = 0; i < n; ++i) {
+        float s = std::max(1e-6f, channel_scales[i]);
+        aligned[i] = x[i] / s;
+        max_abs = std::max(max_abs, std::fabs(aligned[i]));
+    }
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float q_scale = max_abs / static_cast<float>(qmax);
+    std::vector<float> out(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        float q = std::round(aligned[i] / q_scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+        out[i] = (q * q_scale) * std::max(1e-6f, channel_scales[i]);
+    }
+    return out;
+}
+
 } // namespace nexus

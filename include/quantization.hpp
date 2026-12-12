@@ -129,6 +129,13 @@ struct MosaicQuantConfig {
     float outlier_ratio = 0.1f;  // Fraction of top-magnitude channels kept in FP32
 };
 
+// SpectrumQuant (arXiv:2610.20303, manifest id 58, Bucket 2):
+// Spectral variance alignment + orthogonal rotation for low-bit quantization (Sec. 3).
+struct SpectrumQuantConfig {
+    bool enabled = false;  // Default-off
+    int bits = 4;          // Target bitwidth
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -342,6 +349,14 @@ public:
     static std::vector<float> mosaic_quantize(
         const std::vector<float>& x,
         const MosaicQuantConfig& cfg
+    );
+
+    // SpectrumQuant (arXiv:2610.20303, manifest id 58, Bucket 2):
+    // Normalize by channel_scales, quantize, and rescale back.
+    static std::vector<float> spectrum_align_quantize(
+        const std::vector<float>& x,
+        const std::vector<float>& channel_scales,
+        const SpectrumQuantConfig& cfg
     );
 };
 
