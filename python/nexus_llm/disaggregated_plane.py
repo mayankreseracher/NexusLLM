@@ -429,3 +429,30 @@ class IANUSMemoryPlanner:
             return "NPU"
         return "NPU_SPILL"
 
+
+
+class LayerwiseCpuGpuConfig:
+    def __init__(self, enabled: bool = False, gpu_budget_bytes: int = 8 << 30):
+        self.enabled = enabled
+        self.gpu_budget_bytes = gpu_budget_bytes
+
+
+class LayerwiseCpuGpuScheduler:
+    """Layer-wise CPU/GPU placement under a memory-limited GPU budget:
+    place layers in order on GPU until the budget is exhausted (Sec. 3)."""
+    def __init__(self, cfg: LayerwiseCpuGpuConfig | None = None):
+        self.cfg = cfg or LayerwiseCpuGpuConfig()
+
+    def plan(self, layer_sizes_bytes: List[int]) -> List[bool] | None:
+        if not self.cfg.enabled:
+            return None
+        used = 0
+        on_gpu = []
+        for size in layer_sizes_bytes:
+            if used + size <= self.cfg.gpu_budget_bytes and used < self.cfg.gpu_budget_bytes:
+                on_gpu.append(True)
+                used += size
+            else:
+                on_gpu.append(False)
+        return on_gpu
+

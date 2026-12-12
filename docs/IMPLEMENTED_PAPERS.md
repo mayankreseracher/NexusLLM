@@ -109,5 +109,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 52 | The Geometry of LLM Quantization: GPTQ as Babai Nearest Plane Algorithm | [2507.18553](https://arxiv.org/abs/2507.18553) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` (`BabaiGPTQConfig`, `babai_nearest_plane_quantize`) | `tests/test_babai_gptq.cpp` | full |
 | 55 | REAL-Q: E2E LLM Quantization via Dynamic Gradient Descent | [2609.00049](https://arxiv.org/abs/2609.00049) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` (`RealQConfig`, `realq_optimize_scale`) | `tests/test_realq.cpp` | full |
 | 111 | IANUS: Integrated Accelerator based on NPU-PIM Unified Memory System | [2410.15008](https://arxiv.org/abs/2410.15008) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_ianus_unified_memory.py` | full |
+| 112 | Layer-wise CPU-GPU Scheduling for LLM Inference on Memory-Limited Consumer GPUs | [2611.01393](https://arxiv.org/abs/2611.01393) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_layerwise_cpugpu_schedule.py` | full |
 
-manifest papers implemented: 105 / 200
+manifest papers implemented: 106 / 200
