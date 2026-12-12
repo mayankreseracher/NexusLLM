@@ -5,6 +5,7 @@
 #include "partition_manager.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <vector>
 
@@ -76,6 +77,56 @@ private:
 
     // Map (layer, kv_head) -> (page_id -> EMA attention importance)
     std::unordered_map<uint64_t, std::unordered_map<int32_t, float>> page_scores_;
+};
+
+// EAGLE (arXiv:2401.15077, manifest id 71, Bucket 3):
+// Feature-level autoregressive drafting with [f_t; e_{t+1}] fusion and tree expansion (Sec. 3).
+struct EagleConfig {
+    bool enabled = false;        // Default-off to preserve existing behavior
+    size_t hidden_dim = 64;      // Model hidden dimension d
+    size_t tree_depth = 3;       // Maximum draft tree depth
+    size_t branch_factor = 2;    // Top-k branches per tree node
+};
+
+struct EagleTreeNode {
+    int32_t token_id = 0;
+    int32_t parent_idx = -1;     // -1 for root
+    size_t depth = 0;
+    float log_prob = 0.0f;
+    std::vector<float> feature;  // Predicted hidden feature f_hat
+};
+
+class EagleDraftHead {
+public:
+    explicit EagleDraftHead(const EagleConfig& cfg = EagleConfig{});
+
+    // Set fusion projection weights: fc_weights [hidden_dim x (2 * hidden_dim)], fc_bias [hidden_dim].
+    void set_fusion_weights(std::vector<float> fc_weights, std::vector<float> fc_bias);
+
+    // Sec. 3: Fuse target hidden feature f_t and token embedding e_{t+1} -> fused feature h_t.
+    // Computes SiLU(W_fc * [f_t; e_{t+1}] + b_fc).
+    std::vector<float> fuse_feature_and_embedding(
+        const std::vector<float>& f_t,
+        const std::vector<float>& e_next
+    ) const;
+
+    // Expand a draft tree of depth `cfg_.tree_depth` with `cfg_.branch_factor` per node,
+    // given root feature f_0, root token embedding e_1, and callbacks for:
+    //   logits_fn(feature) -> vocab logits
+    //   embed_fn(token_id) -> token embedding
+    std::vector<EagleTreeNode> expand_draft_tree(
+        const std::vector<float>& root_feature,
+        int32_t root_token_id,
+        const std::function<std::vector<float>(const std::vector<float>&)>& logits_fn,
+        const std::function<std::vector<float>(int32_t)>& embed_fn
+    ) const;
+
+    const EagleConfig& config() const { return cfg_; }
+
+private:
+    EagleConfig cfg_;
+    std::vector<float> fc_weights_; // [d x 2d]
+    std::vector<float> fc_bias_;    // [d]
 };
 
 } // namespace nexus

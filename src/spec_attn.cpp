@@ -152,4 +152,113 @@ size_t SpecAttnIndexer::tracked_page_count(size_t layer_idx, size_t kv_head_idx)
     return (it != page_scores_.end()) ? it->second.size() : 0;
 }
 
+// ============================================================================
+// EAGLE (arXiv:2401.15077, manifest id 71, Bucket 3):
+// Feature-level autoregressive drafting with [f_t; e_{t+1}] fusion & tree expansion, Sec. 3
+// ============================================================================
+
+EagleDraftHead::EagleDraftHead(const EagleConfig& cfg) : cfg_(cfg) {
+    const size_t d = cfg_.hidden_dim;
+    fc_weights_.assign(d * 2 * d, 0.0f);
+    fc_bias_.assign(d, 0.0f);
+    // Default identity-like average of f_t and e_{t+1} so uncalibrated tests are non-degenerate
+    for (size_t i = 0; i < d; ++i) {
+        fc_weights_[i * (2 * d) + i] = 0.5f;
+        fc_weights_[i * (2 * d) + (d + i)] = 0.5f;
+    }
+}
+
+void EagleDraftHead::set_fusion_weights(std::vector<float> fc_weights, std::vector<float> fc_bias) {
+    if (fc_weights.size() == cfg_.hidden_dim * 2 * cfg_.hidden_dim) {
+        fc_weights_ = std::move(fc_weights);
+    }
+    if (fc_bias.size() == cfg_.hidden_dim) {
+        fc_bias_ = std::move(fc_bias);
+    }
+}
+
+std::vector<float> EagleDraftHead::fuse_feature_and_embedding(
+    const std::vector<float>& f_t,
+    const std::vector<float>& e_next
+) const {
+    const size_t d = cfg_.hidden_dim;
+    std::vector<float> out(d, 0.0f);
+    if (f_t.size() < d || e_next.size() < d) {
+        return out;
+    }
+    for (size_t i = 0; i < d; ++i) {
+        float acc = fc_bias_[i];
+        const float* row = fc_weights_.data() + i * (2 * d);
+        for (size_t j = 0; j < d; ++j) {
+            acc += row[j] * f_t[j];
+        }
+        for (size_t j = 0; j < d; ++j) {
+            acc += row[d + j] * e_next[j];
+        }
+        // SiLU activation: x * sigmoid(x)
+        const float sig = 1.0f / (1.0f + std::exp(-acc));
+        out[i] = acc * sig;
+    }
+    return out;
+}
+
+std::vector<EagleTreeNode> EagleDraftHead::expand_draft_tree(
+    const std::vector<float>& root_feature,
+    int32_t root_token_id,
+    const std::function<std::vector<float>(const std::vector<float>&)>& logits_fn,
+    const std::function<std::vector<float>(int32_t)>& embed_fn
+) const {
+    std::vector<EagleTreeNode> tree;
+    if (!cfg_.enabled || cfg_.tree_depth == 0 || cfg_.branch_factor == 0) {
+        return tree;
+    }
+
+    EagleTreeNode root;
+    root.token_id = root_token_id;
+    root.parent_idx = -1;
+    root.depth = 0;
+    root.log_prob = 0.0f;
+    root.feature = root_feature;
+    tree.push_back(std::move(root));
+
+    size_t level_start = 0;
+    for (size_t depth = 1; depth <= cfg_.tree_depth; ++depth) {
+        const size_t level_end = tree.size();
+        for (size_t p_idx = level_start; p_idx < level_end; ++p_idx) {
+            // Fuse parent's predicted feature with parent's token embedding
+            const std::vector<float> emb = embed_fn(tree[p_idx].token_id);
+            const std::vector<float> fused_feat = fuse_feature_and_embedding(tree[p_idx].feature, emb);
+            const std::vector<float> logits = logits_fn(fused_feat);
+            if (logits.empty()) continue;
+
+            // Log-softmax for calibrated branch scores
+            float max_logit = *std::max_element(logits.begin(), logits.end());
+            float sum_exp = 0.0f;
+            for (float v : logits) sum_exp += std::exp(v - max_logit);
+            const float log_z = max_logit + std::log(sum_exp);
+
+            std::vector<std::pair<float, int32_t>> scored;
+            scored.reserve(logits.size());
+            for (size_t tok = 0; tok < logits.size(); ++tok) {
+                scored.emplace_back(logits[tok] - log_z, static_cast<int32_t>(tok));
+            }
+            const size_t k = std::min(cfg_.branch_factor, scored.size());
+            std::partial_sort(scored.begin(), scored.begin() + k, scored.end(),
+                              [](const auto& a, const auto& b) { return a.first > b.first; });
+
+            for (size_t b = 0; b < k; ++b) {
+                EagleTreeNode child;
+                child.token_id = scored[b].second;
+                child.parent_idx = static_cast<int32_t>(p_idx);
+                child.depth = depth;
+                child.log_prob = tree[p_idx].log_prob + scored[b].first;
+                child.feature = fused_feat;
+                tree.push_back(std::move(child));
+            }
+        }
+        level_start = level_end;
+    }
+    return tree;
+}
+
 } // namespace nexus

@@ -1,0 +1,13 @@
+# Implemented Manifest Papers in NexusLLM
+
+This document tracks papers from `NexusLLM_literature_manifest.json` that are faithfully and testably implemented in NexusLLM.
+
+| Manifest ID | Paper Title | arXiv ID | Bucket | Component | Implementation Files | Test Files | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 2 | Efficient Memory Management for Large Language Model Serving with PagedAttention | [2309.06180](https://arxiv.org/abs/2309.06180) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp`, `src/forward_pass.cpp`, `include/transformer_ops.hpp`, `python/nexus_llm/continuous_batcher.py` | `tests/test_paged_cache_validation.cpp`, `tests/test_prefix_cache.py` | full |
+| 3 | H2O: Heavy-Hitter Oracle for Efficient Generative Inference of Large Language Models | [2306.14048](https://arxiv.org/abs/2306.14048) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_heavy_hitter_eviction.cpp` | full |
+| 48 | TurboQuant: Online Vector Quantization with Near-optimal Distortion Rate | [2504.19874](https://arxiv.org/abs/2504.19874) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp`, `include/paged_cache.hpp`, `src/transformer_engine.cpp`, `include/transformer_ops.hpp` | `tests/test_turboquant_step1.cpp`, `tests/test_quantization_audit.cpp` | full |
+| 182 | FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness | [2205.14135](https://arxiv.org/abs/2205.14135) | 8 | `paged_cache` / `forward_pass` | `src/forward_pass.cpp`, `include/transformer_ops.hpp`, `src/dak_offload.cu` | `tests/test_paged_cache_validation.cpp` | full |
+| 71 | EAGLE: Speculative Sampling Requires Rethinking Feature Uncertainty | [2401.15077](https://arxiv.org/abs/2401.15077) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_eagle_draft.cpp` | full |
+
+manifest papers implemented: 5 / 200
