@@ -629,4 +629,32 @@ size_t elias_adapt_length(float acceptance_rate, const EliasConfig& cfg) {
     return len;
 }
 
+
+// ============================================================================
+// Speculative Sampling Acceptance (arXiv:2203.16487, id 78, Bucket 3)
+// ============================================================================
+int speculative_accept_token(
+    size_t draft_token,
+    const std::vector<float>& draft_probs,
+    const std::vector<float>& target_probs,
+    float uniform_draw,
+    const SpecSamplingConfig& cfg
+) {
+    if (!cfg.enabled) return -1;
+    if (draft_probs.size() != target_probs.size() || draft_token >= target_probs.size()) return -1;
+    const float p = draft_probs[draft_token];
+    const float q = target_probs[draft_token];
+    const float accept_prob = (p > 0.0f) ? std::min(1.0f, q / p) : 1.0f;
+    const float u = std::max(0.0f, std::min(1.0f, uniform_draw));
+    if (u < accept_prob) return static_cast<int>(draft_token);
+    // Residual distribution norm(max(0, q-p)): take its argmax deterministically.
+    int best = -1;
+    float best_val = 0.0f;
+    for (size_t i = 0; i < target_probs.size(); ++i) {
+        const float r = std::max(0.0f, target_probs[i] - draft_probs[i]);
+        if (r > best_val) { best_val = r; best = static_cast<int>(i); }
+    }
+    return best;
+}
+
 } // namespace nexus

@@ -366,4 +366,20 @@ struct EliasConfig {
 
 size_t elias_adapt_length(float acceptance_rate, const EliasConfig& cfg);
 
+
+// Speculative Decoding: Exploiting Speculative Execution (arXiv:2203.16487, manifest id 78, Bucket 3):
+// Exact speculative sampling: accept the draft token with probability
+// min(1, q(x)/p(x)); on rejection resample from norm(max(0, q-p)) (Sec. 2).
+struct SpecSamplingConfig {
+    bool enabled = false;  // Default-off
+};
+
+int speculative_accept_token(
+    size_t draft_token,
+    const std::vector<float>& draft_probs,
+    const std::vector<float>& target_probs,
+    float uniform_draw,
+    const SpecSamplingConfig& cfg
+);
+
 } // namespace nexus
