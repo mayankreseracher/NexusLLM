@@ -382,4 +382,21 @@ int speculative_accept_token(
     const SpecSamplingConfig& cfg
 );
 
+
+// Secure Speculative Decoding (arXiv:2610.08678, manifest id 85, Bucket 3):
+// Trust-gated acceptance: a draft token is accepted only if it ranks within
+// the target trust top-k AND its target probability clears the floor, so a
+// malicious drafter cannot force off-distribution tokens (Sec. 3).
+struct SecureSpecConfig {
+    bool enabled = false;              // Default-off
+    size_t trust_topk = 2;
+    float min_target_prob = 0.05f;
+};
+
+bool secure_spec_accept(
+    size_t draft_token,
+    const std::vector<float>& target_probs,
+    const SecureSpecConfig& cfg
+);
+
 } // namespace nexus

@@ -657,4 +657,21 @@ int speculative_accept_token(
     return best;
 }
 
+
+// ============================================================================
+// Secure Speculative Decoding (arXiv:2610.08678, id 85, Bucket 3)
+// ============================================================================
+bool secure_spec_accept(
+    size_t draft_token,
+    const std::vector<float>& target_probs,
+    const SecureSpecConfig& cfg
+) {
+    if (!cfg.enabled || draft_token >= target_probs.size()) return false;
+    if (target_probs[draft_token] < cfg.min_target_prob) return false;
+    size_t rank = 0;
+    for (size_t i = 0; i < target_probs.size(); ++i)
+        if (target_probs[i] > target_probs[draft_token]) ++rank;
+    return rank < cfg.trust_topk;
+}
+
 } // namespace nexus
