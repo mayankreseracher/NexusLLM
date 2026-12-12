@@ -9,6 +9,8 @@ namespace nexus {
 
 namespace {
 
+// Mixtral of Experts (arXiv:2401.04088, manifest id 91, Bucket 4):
+// Softmax over all expert logits -> top-k selection -> renormalization of top-k weights (Sec. 2.1).
 void select_and_renormalize_topk(const std::vector<float>& scores,
                                  uint32_t top_k,
                                  MoERoutingDecision& decision) {
