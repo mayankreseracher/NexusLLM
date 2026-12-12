@@ -1816,4 +1816,31 @@ std::vector<size_t> mpcache_select_indices(
     return out;
 }
 
+// ============================================================================
+// Unified AI Gateway: A Framework for Joint Model Routing and KV Cache Management
+// (arXiv:2609.06940, manifest id 43, Bucket 1): joint quality/cost/KV-hit route selection.
+// ============================================================================
+int select_gateway_route(
+    const std::vector<float>& quality_scores,
+    const std::vector<float>& normalized_costs,
+    const std::vector<bool>& kv_cache_hits,
+    const UnifiedGatewayConfig& cfg
+) {
+    const size_t n = quality_scores.size();
+    if (!cfg.enabled || n == 0 || normalized_costs.size() != n || kv_cache_hits.size() != n) {
+        return -1;
+    }
+    int best_idx = 0;
+    float best_score = -1e30f;
+    for (size_t i = 0; i < n; ++i) {
+        float s = quality_scores[i] - cfg.cost_weight * normalized_costs[i] +
+                  (kv_cache_hits[i] ? cfg.cache_hit_bonus : 0.0f);
+        if (i == 0 || s > best_score) {
+            best_score = s;
+            best_idx = static_cast<int>(i);
+        }
+    }
+    return best_idx;
+}
+
 } // namespace nexus
