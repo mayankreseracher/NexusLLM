@@ -570,4 +570,16 @@ float turboquant_dot_64(
     const TurboQuantTokenVector64& packed
 );
 
+// Less Random, More Incoherent: Greedy Hadamard Alignment for LLM Quantization
+// (arXiv:2612.01389, manifest id 49, Bucket 2): greedy sign-flip alignment minimizing L_inf.
+struct GreedyHadamardConfig {
+    bool enabled = false;  // Default-off
+    size_t max_iters = 4;  // Greedy coordinate-descent passes
+};
+
+bool greedy_hadamard_align(
+    std::vector<float>& x,
+    const GreedyHadamardConfig& cfg
+);
+
 } // namespace nexus

@@ -1641,4 +1641,44 @@ std::vector<float> QuantizationKernel::wush_adaptive_quantize(
     return y;
 }
 
+// ============================================================================
+// Less Random, More Incoherent: Greedy Hadamard Alignment for LLM Quantization
+// (arXiv:2612.01389, manifest id 49, Bucket 2): greedy sign-flip alignment minimizing L_inf.
+// ============================================================================
+bool greedy_hadamard_align(
+    std::vector<float>& x,
+    const GreedyHadamardConfig& cfg
+) {
+    const size_t n = x.size();
+    if (!cfg.enabled || n == 0 || (n & (n - 1)) != 0) {
+        return false;
+    }
+    std::vector<int8_t> signs(n, 1);
+    auto eval_linf = [&](const std::vector<int8_t>& s) {
+        std::vector<float> tmp = x;
+        fwht_rotate(tmp.data(), n, s.data());
+        float m = 0.0f;
+        for (float v : tmp) m = std::max(m, std::fabs(v));
+        return m;
+    };
+
+    float best_linf = eval_linf(signs);
+    for (size_t iter = 0; iter < cfg.max_iters; ++iter) {
+        bool improved = false;
+        for (size_t i = 0; i < n; ++i) {
+            signs[i] = static_cast<int8_t>(-signs[i]);
+            float cand = eval_linf(signs);
+            if (cand < best_linf - 1e-6f) {
+                best_linf = cand;
+                improved = true;
+            } else {
+                signs[i] = static_cast<int8_t>(-signs[i]);
+            }
+        }
+        if (!improved) break;
+    }
+    fwht_rotate(x.data(), n, signs.data());
+    return true;
+}
+
 } // namespace nexus

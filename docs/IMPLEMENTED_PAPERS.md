@@ -101,9 +101,10 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 54 | Optimizing Large Language Model Training Using FP4 Quantization | [2501.17116](https://arxiv.org/abs/2501.17116) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_fp4_e2m1.cpp` | full |
 | 50 | WUSH: Near-Optimal Adaptive Transforms for LLM Quantization | [2512.00956](https://arxiv.org/abs/2512.00956) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_wush_quant.cpp` | full |
 
-manifest papers implemented: 101 / 200
+manifest papers implemented: 102 / 200
 | 13 | KV Cache Translation across Heterogeneous Large Language Models | 2607.28979 | 1 | paged_cache | KVCacheTranslationConfig, 	ranslate_kv_cache_linear | 	ests/test_kv_cache_translation.cpp |
 | 17 | HybridKV: Hybrid KV Cache Compression for Efficient Multimodal Large Language Model Inference | 2604.05887 | 1 | paged_cache | HybridKVConfig, hybridkv_select_tokens | 	ests/test_hybridkv.cpp |
 | 30 | Improving the Serving Performance of Multi-LoRA Large Language Models via Efficient LoRA and KV Cache Management | 2505.03756 | 1 | paged_cache | MultiLoRAKVConfig, plan_multilora_kv_allocation | 	ests/test_multilora_kv.cpp |
 | 31 | MPCache: MPC-Friendly KV Cache Eviction for Efficient Private LLM Inference | 2501.06807 | 1 | paged_cache | MPCacheConfig, mpcache_select_indices | 	ests/test_mpcache.cpp |
 | 43 | Unified AI Gateway: A Framework for Joint Model Routing and KV Cache Management | 2609.06940 | 1 | paged_cache | UnifiedGatewayConfig, select_gateway_route | 	ests/test_unified_ai_gateway.cpp |
+| 49 | Less Random, More Incoherent: Greedy Hadamard Alignment for LLM Quantization | 2612.01389 | 2 | quantization | GreedyHadamardConfig, greedy_hadamard_align | 	ests/test_greedy_hadamard.cpp |
