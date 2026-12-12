@@ -343,4 +343,30 @@ MoERoutingDecision MoEExpertRouter::route_with_expert_skipping(
     return dec;
 }
 
+// ============================================================================
+// ExpertFlow (arXiv:2410.17954, manifest id 96, Bucket 4):
+// Predictive expert caching and locality-aware token scheduling (Sec. 3).
+// ============================================================================
+std::vector<size_t> MoEExpertRouter::schedule_tokens_by_expert_locality(
+    const std::vector<uint32_t>& token_primary_experts,
+    const std::unordered_set<uint32_t>& cached_experts,
+    const ExpertFlowConfig& cfg
+) const {
+    if (!cfg.enabled || token_primary_experts.empty()) {
+        return {};
+    }
+    std::vector<size_t> cached_first;
+    std::vector<size_t> uncached_later;
+    cached_first.reserve(token_primary_experts.size());
+    for (size_t i = 0; i < token_primary_experts.size(); ++i) {
+        if (cached_experts.count(token_primary_experts[i]) > 0) {
+            cached_first.push_back(i);
+        } else {
+            uncached_later.push_back(i);
+        }
+    }
+    cached_first.insert(cached_first.end(), uncached_later.begin(), uncached_later.end());
+    return cached_first;
+}
+
 } // namespace nexus

@@ -92,6 +92,19 @@ public:
         const ExpertSkippingConfig& cfg
     );
 
+    // ExpertFlow (arXiv:2410.17954, manifest id 96, Bucket 4):
+    // Predictive expert caching and locality-aware token scheduling (Sec. 3).
+    struct ExpertFlowConfig {
+        bool enabled = false;        // Default-off
+        size_t cache_capacity = 4;   // Max hot experts cached in GPU HBM
+    };
+
+    std::vector<size_t> schedule_tokens_by_expert_locality(
+        const std::vector<uint32_t>& token_primary_experts,
+        const std::unordered_set<uint32_t>& cached_experts,
+        const ExpertFlowConfig& cfg
+    ) const;
+
     // Stream the required experts into Tier 0 active buffers, keeping inactive ones in Tier 1 RAM
     NexusStatus ensure_active_experts(uint32_t layer_idx, const std::vector<uint32_t>& active_expert_ids);
 
