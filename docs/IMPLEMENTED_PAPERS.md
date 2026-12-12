@@ -108,5 +108,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 49 | Less Random, More Incoherent: Greedy Hadamard Alignment for LLM Quantization | [2612.01389](https://arxiv.org/abs/2612.01389) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` (`GreedyHadamardConfig`, `greedy_hadamard_align`) | `tests/test_greedy_hadamard.cpp` | full |
 | 52 | The Geometry of LLM Quantization: GPTQ as Babai Nearest Plane Algorithm | [2507.18553](https://arxiv.org/abs/2507.18553) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` (`BabaiGPTQConfig`, `babai_nearest_plane_quantize`) | `tests/test_babai_gptq.cpp` | full |
 | 55 | REAL-Q: E2E LLM Quantization via Dynamic Gradient Descent | [2609.00049](https://arxiv.org/abs/2609.00049) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` (`RealQConfig`, `realq_optimize_scale`) | `tests/test_realq.cpp` | full |
+| 111 | IANUS: Integrated Accelerator based on NPU-PIM Unified Memory System | [2410.15008](https://arxiv.org/abs/2410.15008) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_ianus_unified_memory.py` | full |
 
-manifest papers implemented: 104 / 200
+manifest papers implemented: 105 / 200

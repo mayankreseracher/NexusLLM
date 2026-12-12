@@ -405,3 +405,27 @@ class PrefillShareRegistry:
             "total_kv_transfers": self.total_transfers,
             "total_kv_transferred_mb": round(self.total_kv_bytes_transferred / (1024 * 1024), 2)
         }
+
+
+class IANUSConfig:
+    def __init__(self, enabled: bool = False, pim_capacity_bytes: int = 16 << 30, npu_capacity_bytes: int = 64 << 30):
+        self.enabled = enabled
+        self.pim_capacity_bytes = pim_capacity_bytes
+        self.npu_capacity_bytes = npu_capacity_bytes
+
+
+class IANUSMemoryPlanner:
+    """NPU-PIM unified memory placement: near-memory PIM execution when the
+    working set fits PIM banks, else NPU-side execution (Sec. 3)."""
+    def __init__(self, cfg: IANUSConfig | None = None):
+        self.cfg = cfg or IANUSConfig()
+
+    def select_execution_site(self, working_set_bytes: int) -> str | None:
+        if not self.cfg.enabled:
+            return None
+        if working_set_bytes <= self.cfg.pim_capacity_bytes:
+            return "PIM"
+        if working_set_bytes <= self.cfg.npu_capacity_bytes:
+            return "NPU"
+        return "NPU_SPILL"
+
