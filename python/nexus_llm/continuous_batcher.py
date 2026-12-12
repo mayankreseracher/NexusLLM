@@ -815,3 +815,27 @@ class Dram3dTilePacker:
                 remaining.append(stack_capacity - size)
         return stacks
 
+
+
+import math as _math_drift
+
+
+class WorkloadDriftConfig:
+    def __init__(self, enabled: bool = False, z_threshold: float = 3.0):
+        self.enabled = enabled
+        self.z_threshold = z_threshold
+
+
+class WorkloadDriftDetector:
+    """Year-in-serving workload evolution: z-score drift test of a recent
+    window against the long-run baseline distribution (Sec. 3)."""
+    def __init__(self, cfg: WorkloadDriftConfig | None = None):
+        self.cfg = cfg or WorkloadDriftConfig()
+
+    def detect_drift(self, baseline_mean: float, baseline_std: float, window_values: List[float]) -> Dict[str, Any] | None:
+        if not self.cfg.enabled or not window_values or baseline_std <= 0:
+            return None
+        wmean = sum(window_values) / len(window_values)
+        z = (wmean - baseline_mean) / (baseline_std / _math_drift.sqrt(len(window_values)))
+        return {"window_mean": wmean, "z_score": z, "drifted": abs(z) >= self.cfg.z_threshold}
+
