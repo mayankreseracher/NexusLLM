@@ -602,4 +602,19 @@ std::vector<std::vector<size_t>> masked_diffusion_unmask_rounds(
     return rounds;
 }
 
+
+// ============================================================================
+// Prompt-Based Speculative Decoding for GEC (arXiv:2612.01605, id 75, Bucket 3)
+// ============================================================================
+std::string prompt_spec_gec_select_source(
+    const std::string& task_tag,
+    float exemplar_similarity,
+    const PromptSpecGecConfig& cfg
+) {
+    if (!cfg.enabled) return "NONE";
+    if (task_tag == "GEC" && exemplar_similarity >= cfg.exemplar_similarity_threshold)
+        return "PROMPT_EXEMPLAR";
+    return "BASE_DRAFT";
+}
+
 } // namespace nexus

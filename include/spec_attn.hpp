@@ -335,4 +335,21 @@ std::vector<std::vector<size_t>> masked_diffusion_unmask_rounds(
     const MaskedDiffusionConfig& cfg
 );
 
+
+// Prompt-Based Speculative Decoding for Grammatical Error Correction
+// (arXiv:2612.01605, manifest id 75, Bucket 3):
+// Prompt-conditioned draft source selection: when the prompt task tag is
+// GEC and the correction exemplar similarity clears the threshold, draft
+// from the prompt exemplar; otherwise fall back to the base drafter (Sec. 3).
+struct PromptSpecGecConfig {
+    bool enabled = false;              // Default-off
+    float exemplar_similarity_threshold = 0.8f;
+};
+
+std::string prompt_spec_gec_select_source(
+    const std::string& task_tag,
+    float exemplar_similarity,
+    const PromptSpecGecConfig& cfg
+);
+
 } // namespace nexus
