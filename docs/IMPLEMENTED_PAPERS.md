@@ -25,5 +25,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 11 | MiniCache: KV Cache Compression in Depth Dimension for Large Language Models | [2405.14366](https://arxiv.org/abs/2405.14366) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_minicache_slerp.cpp` | full |
 | 70 | SpinQuant: LLM quantization with learned rotations | [2405.16406](https://arxiv.org/abs/2405.16406) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_spinquant_rotation.cpp` | full |
 | 83 | Online Speculative Decoding | [2310.07177](https://arxiv.org/abs/2310.07177) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_online_speculative.cpp` | full |
+| 87 | Accelerating LLM Inference with Staged Speculative Decoding | [2308.04623](https://arxiv.org/abs/2308.04623) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_staged_speculative.cpp` | full |
 
-manifest papers implemented: 21 / 200
+manifest papers implemented: 22 / 200

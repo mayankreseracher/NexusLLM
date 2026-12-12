@@ -367,4 +367,43 @@ float OnlineSpeculativeUpdater::update_draft_logits(
     return kl;
 }
 
+// ============================================================================
+// Staged Speculative Decoding (arXiv:2308.04623, manifest id 87, Bucket 3):
+// Two-stage hierarchical draft-verify (tiny drafter -> medium drafter -> target, Sec. 3).
+// ============================================================================
+StagedSpeculativePipeline::StagedSpeculativePipeline(const StagedSpeculativeConfig& cfg) : cfg_(cfg) {}
+
+std::vector<int32_t> StagedSpeculativePipeline::verify_hierarchy(
+    const std::vector<int32_t>& stage1_tokens,
+    const std::vector<int32_t>& stage2_tokens,
+    const std::vector<int32_t>& target_tokens
+) const {
+    if (!cfg_.enabled || stage1_tokens.empty() || stage2_tokens.empty() || target_tokens.empty()) {
+        return {};
+    }
+    // Stage 1 -> Stage 2 prefix match
+    std::vector<int32_t> stage2_accepted;
+    const size_t n12 = std::min(stage1_tokens.size(), stage2_tokens.size());
+    for (size_t i = 0; i < n12; ++i) {
+        if (stage1_tokens[i] == stage2_tokens[i]) {
+            stage2_accepted.push_back(stage1_tokens[i]);
+        } else {
+            stage2_accepted.push_back(stage2_tokens[i]);
+            break;
+        }
+    }
+    // Stage 2 -> Target prefix match
+    std::vector<int32_t> final_accepted;
+    const size_t n2t = std::min(stage2_accepted.size(), target_tokens.size());
+    for (size_t i = 0; i < n2t; ++i) {
+        if (stage2_accepted[i] == target_tokens[i]) {
+            final_accepted.push_back(stage2_accepted[i]);
+        } else {
+            final_accepted.push_back(target_tokens[i]);
+            break;
+        }
+    }
+    return final_accepted;
+}
+
 } // namespace nexus

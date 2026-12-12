@@ -184,4 +184,26 @@ private:
     OnlineSpeculativeConfig cfg_;
 };
 
+// Staged Speculative Decoding (arXiv:2308.04623, manifest id 87, Bucket 3):
+// Two-stage hierarchical draft-verify (tiny drafter -> medium drafter -> target, Sec. 3).
+struct StagedSpeculativeConfig {
+    bool enabled = false;  // Default-off
+};
+
+class StagedSpeculativePipeline {
+public:
+    explicit StagedSpeculativePipeline(const StagedSpeculativeConfig& cfg = StagedSpeculativeConfig{});
+
+    // Verify `stage1_tokens` against `stage2_accepted_tokens` and then `target_accepted_tokens`.
+    // Returns the longest prefix accepted by both Stage 2 and Target.
+    std::vector<int32_t> verify_hierarchy(
+        const std::vector<int32_t>& stage1_tokens,
+        const std::vector<int32_t>& stage2_tokens,
+        const std::vector<int32_t>& target_tokens
+    ) const;
+
+private:
+    StagedSpeculativeConfig cfg_;
+};
+
 } // namespace nexus
