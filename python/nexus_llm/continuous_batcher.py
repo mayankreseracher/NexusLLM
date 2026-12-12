@@ -783,3 +783,35 @@ class DynamicModuleScaler:
             out[stage] = max(1, int(_math_scale.ceil(min(scaled, self.cfg.max_scale))))
         return out
 
+
+
+class Dram3dConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class Dram3dTilePacker:
+    """3D-DRAM co-design tile placement: first-fit-decreasing packing of
+    activation tiles into capacity-bounded DRAM stacks (Sec. 3)."""
+    def __init__(self, cfg: Dram3dConfig | None = None):
+        self.cfg = cfg or Dram3dConfig()
+
+    def pack_stacks(self, tile_sizes: List[int], stack_capacity: int) -> List[List[int]] | None:
+        if not self.cfg.enabled or stack_capacity <= 0:
+            return None
+        stacks: List[List[int]] = []
+        remaining: List[int] = []
+        for idx in sorted(range(len(tile_sizes)), key=lambda i: (-tile_sizes[i], i)):
+            size = tile_sizes[idx]
+            placed = False
+            for s in range(len(stacks)):
+                if remaining[s] >= size:
+                    stacks[s].append(idx)
+                    remaining[s] -= size
+                    placed = True
+                    break
+            if not placed:
+                stacks.append([idx])
+                remaining.append(stack_capacity - size)
+        return stacks
+

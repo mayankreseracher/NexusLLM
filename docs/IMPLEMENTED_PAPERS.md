@@ -139,5 +139,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 168 | Demystifying Cost-Efficiency in LLM Serving over Heterogeneous GPUs | [2502.00722](https://arxiv.org/abs/2502.00722) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_cost_efficiency_gpus.py` | full |
 | 170 | Rethinking Network Topologies for Cost-Effective Mixture-of-Experts LLM Serving | [2605.00254](https://arxiv.org/abs/2605.00254) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_moe_topology_selection.py` | full |
 | 175 | Unlock the Potential of Fine-grained LLM Serving via Dynamic Module Scaling | [2507.18006](https://arxiv.org/abs/2507.18006) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_dynamic_module_scaling.py` | full |
+| 176 | Hardware-Software Co-design for 3D-DRAM-based LLM Serving Accelerator | [2603.04797](https://arxiv.org/abs/2603.04797) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_3ddram_tile_packing.py` | full |
 
-manifest papers implemented: 135 / 200
+manifest papers implemented: 136 / 200
