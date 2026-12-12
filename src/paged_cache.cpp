@@ -1780,4 +1780,40 @@ MultiLoRAKVAllocation plan_multilora_kv_allocation(
     return alloc;
 }
 
+// ============================================================================
+// MPCache: MPC-Friendly KV Cache Eviction for Efficient Private LLM Inference
+// (arXiv:2501.06807, manifest id 31, Bucket 1): static-prefix + proxy-score KV eviction.
+// ============================================================================
+std::vector<size_t> mpcache_select_indices(
+    const std::vector<float>& proxy_scores,
+    const MPCacheConfig& cfg
+) {
+    const size_t n = proxy_scores.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    const size_t prefix = std::min(n, cfg.static_prefix_len);
+    std::vector<size_t> out;
+    out.reserve(n);
+    for (size_t i = 0; i < prefix; ++i) {
+        out.push_back(i);
+    }
+    const size_t rem = n - prefix;
+    if (rem > 0 && cfg.keep_ratio > 0.0f) {
+        const size_t k = std::min(rem, std::max<size_t>(1, static_cast<size_t>(std::floor(static_cast<float>(rem) * cfg.keep_ratio))));
+        std::vector<std::pair<float, size_t>> tail;
+        tail.reserve(rem);
+        for (size_t i = prefix; i < n; ++i) {
+            tail.emplace_back(proxy_scores[i], i);
+        }
+        std::partial_sort(tail.begin(), tail.begin() + k, tail.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < k; ++i) {
+            out.push_back(tail[i].second);
+        }
+        std::sort(out.begin(), out.end());
+    }
+    return out;
+}
+
 } // namespace nexus

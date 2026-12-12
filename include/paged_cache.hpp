@@ -959,4 +959,17 @@ MultiLoRAKVAllocation plan_multilora_kv_allocation(
     const MultiLoRAKVConfig& cfg
 );
 
+// MPCache: MPC-Friendly KV Cache Eviction for Efficient Private LLM Inference
+// (arXiv:2501.06807, manifest id 31, Bucket 1): static-prefix + proxy-score KV eviction.
+struct MPCacheConfig {
+    bool enabled = false;          // Default-off
+    size_t static_prefix_len = 4;  // Always-retained prefix/sink tokens
+    float keep_ratio = 0.5f;       // Fraction of post-prefix tokens retained
+};
+
+std::vector<size_t> mpcache_select_indices(
+    const std::vector<float>& proxy_scores,
+    const MPCacheConfig& cfg
+);
+
 } // namespace nexus
