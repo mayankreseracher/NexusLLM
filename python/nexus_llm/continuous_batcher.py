@@ -576,3 +576,27 @@ class KalypsoRelationalPlanner:
             groups.setdefault(k, []).append(i)
         return groups
 
+
+
+class ExaServeConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class ExaServeScheduler:
+    """Exascale hierarchical scheduling: LPT assignment of jobs to node
+    groups balances makespan across the hierarchy (Sec. 3)."""
+    def __init__(self, cfg: ExaServeConfig | None = None):
+        self.cfg = cfg or ExaServeConfig()
+
+    def assign_jobs(self, job_sizes: List[float], num_groups: int) -> List[List[int]] | None:
+        if not self.cfg.enabled or num_groups < 1:
+            return None
+        groups: List[List[int]] = [[] for _ in range(num_groups)]
+        loads = [0.0] * num_groups
+        for idx in sorted(range(len(job_sizes)), key=lambda i: (-job_sizes[i], i)):
+            g = min(range(num_groups), key=lambda j: (loads[j], j))
+            groups[g].append(idx)
+            loads[g] += job_sizes[idx]
+        return groups
+
