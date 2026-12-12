@@ -659,4 +659,40 @@ std::vector<std::pair<size_t, size_t>> kvsharer_select_dissimilar_pairs(
     return pairs;
 }
 
+// ============================================================================
+// PyramidInfer (arXiv:2405.12532, manifest id 38, Bucket 1):
+// Layer-wise decaying Pivotal Context (PvC) KV compression (Sec. 3).
+// ============================================================================
+std::vector<size_t> pyramidinfer_layer_select(
+    size_t layer_idx,
+    const std::vector<float>& attn_scores,
+    const PyramidInferConfig& cfg
+) {
+    const size_t n = attn_scores.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    const size_t r_start = (n > cfg.recent_window) ? (n - cfg.recent_window) : 0;
+    const double keep_frac = std::pow(static_cast<double>(cfg.decay_ratio), static_cast<double>(layer_idx));
+    const size_t pvc_budget = static_cast<size_t>(std::max(1.0, std::floor(static_cast<double>(r_start) * keep_frac)));
+
+    std::vector<size_t> selected;
+    if (r_start > 0) {
+        std::vector<std::pair<float, size_t>> prefix;
+        prefix.reserve(r_start);
+        for (size_t i = 0; i < r_start; ++i) {
+            prefix.emplace_back(attn_scores[i], i);
+        }
+        const size_t k = std::min(pvc_budget, prefix.size());
+        std::partial_sort(prefix.begin(), prefix.begin() + k, prefix.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < k; ++i) selected.push_back(prefix[i].second);
+        std::sort(selected.begin(), selected.end());
+    }
+    for (size_t i = r_start; i < n; ++i) {
+        selected.push_back(i);
+    }
+    return selected;
+}
+
 } // namespace nexus

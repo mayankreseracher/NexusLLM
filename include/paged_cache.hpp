@@ -459,4 +459,18 @@ std::vector<std::pair<size_t, size_t>> kvsharer_select_dissimilar_pairs(
     const KVSharerConfig& cfg
 );
 
+// PyramidInfer (arXiv:2405.12532, manifest id 38, Bucket 1):
+// Layer-wise decaying Pivotal Context (PvC) KV compression (Sec. 3).
+struct PyramidInferConfig {
+    bool enabled = false;       // Default-off
+    float decay_ratio = 0.85f;  // Per-layer retention decay r^l
+    size_t recent_window = 8;   // Trailing recent tokens always retained
+};
+
+std::vector<size_t> pyramidinfer_layer_select(
+    size_t layer_idx,
+    const std::vector<float>& attn_scores,
+    const PyramidInferConfig& cfg
+);
+
 } // namespace nexus
