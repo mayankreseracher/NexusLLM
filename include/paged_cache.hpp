@@ -1033,4 +1033,21 @@ std::vector<float> flashattention_vector_tile(
     const FlashVectorTileConfig& cfg
 );
 
+
+// FLASH-D: FlashAttention with Hidden Softmax Division (arXiv:2505.14201, manifest id 188, Bucket 8):
+// Hidden division: normalize by an approximate reciprocal refined with
+// Newton iterations instead of a true division (Sec. 3).
+struct FlashDConfig {
+    bool enabled = false;  // Default-off
+    int newton_iters = 3;
+};
+
+float flashd_reciprocal_approx(float x, const FlashDConfig& cfg);
+
+std::vector<float> flashd_hidden_normalize(
+    const std::vector<float>& partials,
+    float denom,
+    const FlashDConfig& cfg
+);
+
 } // namespace nexus

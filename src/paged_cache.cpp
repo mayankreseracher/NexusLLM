@@ -1934,4 +1934,31 @@ std::vector<float> flashattention_vector_tile(
     return out;
 }
 
+
+// ============================================================================
+// FLASH-D Hidden Softmax Division (arXiv:2505.14201, id 188, Bucket 8)
+// ============================================================================
+float flashd_reciprocal_approx(float x, const FlashDConfig& cfg) {
+    if (x == 0.0f) return 0.0f;
+    int e = 0;
+    const float m = std::frexp(std::fabs(x), &e);
+    float r = static_cast<float>((1.5 - static_cast<double>(m)) * std::ldexp(1.0, -e));
+    if (x < 0.0f) r = -r;
+    const int iters = cfg.enabled ? std::max(0, cfg.newton_iters) : 0;
+    for (int i = 0; i < iters; ++i) r = r * (2.0f - x * r);
+    return r;
+}
+
+std::vector<float> flashd_hidden_normalize(
+    const std::vector<float>& partials,
+    float denom,
+    const FlashDConfig& cfg
+) {
+    if (!cfg.enabled) return partials;
+    const float r = flashd_reciprocal_approx(denom, cfg);
+    std::vector<float> out(partials.size());
+    for (size_t i = 0; i < partials.size(); ++i) out[i] = partials[i] * r;
+    return out;
+}
+
 } // namespace nexus
