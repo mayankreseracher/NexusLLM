@@ -163,5 +163,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 94 | Enhancing Multilingual LLM-based ASR with Mixture of Experts and Dynamic Downsampling | [2606.10439](https://arxiv.org/abs/2606.10439) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_asr_moe_downsample.cpp` | full |
 | 97 | Mixture-of-Experts Models in Vision: Routing, Optimization, and Generalization | [2601.15021](https://arxiv.org/abs/2601.15021) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_vision_moe_balance.cpp` | full |
 | 98 | GEM: Graph-Enhanced Mixture-of-Experts with ReAct Agents for Dialogue State Tracking | [2605.04449](https://arxiv.org/abs/2605.04449) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_gem_graph_moe.cpp` | full |
+| 99 | Task-Conditioned Routing Signatures in Sparse Mixture-of-Experts Transformers | [2603.11114](https://arxiv.org/abs/2603.11114) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_task_signature_routing.cpp` | full |
 
-manifest papers implemented: 159 / 200
+manifest papers implemented: 160 / 200

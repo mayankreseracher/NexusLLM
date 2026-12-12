@@ -160,4 +160,20 @@ std::vector<float> gem_graph_smooth(
     const GemConfig& cfg
 );
 
+
+// Task-Conditioned Routing Signatures (arXiv:2603.11114, manifest id 99, Bucket 4):
+// A task signature vector routes to the experts whose centroids have the
+// highest cosine similarity with the signature (Sec. 3).
+struct TaskSignatureConfig {
+    bool enabled = false;  // Default-off
+    size_t top_k = 2;
+};
+
+std::vector<size_t> task_signature_topk(
+    const std::vector<float>& task_signature,
+    const std::vector<float>& expert_centroids,  // [num_experts x dim]
+    size_t dim,
+    const TaskSignatureConfig& cfg
+);
+
 } // namespace nexus

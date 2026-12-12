@@ -418,4 +418,33 @@ std::vector<float> gem_graph_smooth(
     return out;
 }
 
+
+// ============================================================================
+// Task-Conditioned Routing Signatures (arXiv:2603.11114, id 99, Bucket 4)
+// ============================================================================
+std::vector<size_t> task_signature_topk(
+    const std::vector<float>& task_signature,
+    const std::vector<float>& expert_centroids,
+    size_t dim,
+    const TaskSignatureConfig& cfg
+) {
+    if (!cfg.enabled || dim == 0 || task_signature.size() != dim || expert_centroids.empty() ||
+        expert_centroids.size() % dim != 0) return {};
+    const size_t n_exp = expert_centroids.size() / dim;
+    auto cosine = [&](size_t e) {
+        double dot = 0.0, nt = 0.0, ne = 0.0;
+        for (size_t d = 0; d < dim; ++d) {
+            const double tv = task_signature[d], ev = expert_centroids[e * dim + d];
+            dot += tv * ev; nt += tv * tv; ne += ev * ev;
+        }
+        if (nt <= 0.0 || ne <= 0.0) return -1.0;
+        return dot / std::sqrt(nt * ne);
+    };
+    std::vector<size_t> idx(n_exp);
+    for (size_t i = 0; i < n_exp; ++i) idx[i] = i;
+    std::stable_sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return cosine(a) > cosine(b); });
+    idx.resize(std::min(cfg.top_k, n_exp));
+    return idx;
+}
+
 } // namespace nexus
