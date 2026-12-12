@@ -17,5 +17,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 47 | QuaRot: Outlier-Free 4-Bit Inference in Rotated LLMs | [2404.00456](https://arxiv.org/abs/2404.00456) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_quarot_rotation.cpp` | full |
 | 72 | Fast Inference from Transformers via Speculative Decoding | [2211.17192](https://arxiv.org/abs/2211.17192) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_speculative_decoding.cpp` | full |
 | 130 | DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving | [2401.09670](https://arxiv.org/abs/2401.09670) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_distserve_planner.py` | full |
+| 157 | BucketServe: Bucket-Based Dynamic Batching for Smart and Efficient LLM Inference Serving | [2507.17120](https://arxiv.org/abs/2507.17120) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_bucketserve_scheduler.py` | full |
 
-manifest papers implemented: 13 / 200
+manifest papers implemented: 14 / 200

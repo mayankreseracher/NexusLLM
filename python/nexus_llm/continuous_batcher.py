@@ -189,3 +189,45 @@ class ContinuousBatchEngine:
             "speculative_acceptance_rate_pct": round(acceptance_rate, 1),
             "speculative_speedup_factor": round(1.0 + (acceptance_rate / 100.0) * (self.speculative_draft_len - 1), 2)
         }
+
+
+# ============================================================================
+# BucketServe (arXiv:2507.17120, manifest id 157, Bucket 7):
+# Bucket-based dynamic batching to minimize sequence-length padding waste.
+# ============================================================================
+class BucketServeConfig:
+    def __init__(
+        self,
+        enabled: bool = False,
+        bucket_boundaries: tuple = (128, 512, 2048, 8192),
+        max_batch_size: int = 16,
+    ):
+        self.enabled = enabled
+        self.bucket_boundaries = tuple(sorted(bucket_boundaries))
+        self.max_batch_size = max_batch_size
+
+
+class BucketServeScheduler:
+    def __init__(self, cfg: BucketServeConfig | None = None):
+        self.cfg = cfg or BucketServeConfig()
+
+    def _bucket_for_length(self, length: int) -> int:
+        for b in self.cfg.bucket_boundaries:
+            if length <= b:
+                return b
+        return self.cfg.bucket_boundaries[-1] if self.cfg.bucket_boundaries else length
+
+    def form_batches(self, requests: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+        if not self.cfg.enabled or not requests:
+            return []
+        buckets: Dict[int, List[Dict[str, Any]]] = {}
+        for req in requests:
+            b = self._bucket_for_length(int(req["length"]))
+            buckets.setdefault(b, []).append(req)
+
+        batches: List[List[Dict[str, Any]]] = []
+        for b in sorted(buckets.keys()):
+            group = buckets[b]
+            for i in range(0, len(group), self.cfg.max_batch_size):
+                batches.append(group[i : i + self.cfg.max_batch_size])
+        return batches
