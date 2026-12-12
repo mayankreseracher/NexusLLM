@@ -572,4 +572,26 @@ std::vector<size_t> wdmoe_place_experts(
     return out;
 }
 
+
+// ============================================================================
+// WDMoE Latency-Aware Routing (arXiv:2411.06681, id 106, Bucket 4)
+// ============================================================================
+int wdmoe_select_expert(
+    const std::vector<float>& router_scores,
+    const std::vector<float>& expert_latencies,
+    const WdmoeRouteConfig& cfg
+) {
+    if (!cfg.enabled || router_scores.empty() || router_scores.size() != expert_latencies.size()) return -1;
+    float lmax = 0.0f;
+    for (float l : expert_latencies) lmax = std::max(lmax, l);
+    if (lmax <= 0.0f) lmax = 1.0f;
+    int best = 0;
+    float best_val = -1e30f;
+    for (size_t i = 0; i < router_scores.size(); ++i) {
+        const float v = router_scores[i] - cfg.latency_weight * (expert_latencies[i] / lmax);
+        if (i == 0 || v > best_val) { best_val = v; best = static_cast<int>(i); }
+    }
+    return best;
+}
+
 } // namespace nexus

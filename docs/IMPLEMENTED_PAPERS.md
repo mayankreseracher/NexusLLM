@@ -170,5 +170,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 103 | EvoMoE: Expert Evolution in Mixture of Experts for Multimodal Large Language Models | [2505.23830](https://arxiv.org/abs/2505.23830) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_evomoE_evolution.cpp` | full |
 | 104 | A Simple Architecture for Enterprise Large Language Model Applications based on Role based security and Clearance Levels using Retrieval-Augmented Generation or Mixture of Experts | [2407.06718](https://arxiv.org/abs/2407.06718) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_enterprise_expert.cpp` | full |
 | 105 | WDMoE: Wireless Distributed Large Language Models with Mixture of Experts | [2405.03131](https://arxiv.org/abs/2405.03131) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_wdmoe_placement.cpp` | full |
+| 106 | WDMoE: Wireless Distributed Mixture of Experts for Large Language Models | [2411.06681](https://arxiv.org/abs/2411.06681) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_wdmoe_routing.cpp` | full |
 
-manifest papers implemented: 166 / 200
+manifest papers implemented: 167 / 200

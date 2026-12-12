@@ -262,4 +262,19 @@ std::vector<size_t> wdmoe_place_experts(
     const WdmoePlaceConfig& cfg
 );
 
+
+// WDMoE: Wireless Distributed Mixture of Experts - latency-aware routing
+// (arXiv:2411.06681, manifest id 106, Bucket 4):
+// Route to argmax(score - lambda * normalized_latency) (Sec. 3).
+struct WdmoeRouteConfig {
+    bool enabled = false;  // Default-off
+    float latency_weight = 0.5f;
+};
+
+int wdmoe_select_expert(
+    const std::vector<float>& router_scores,
+    const std::vector<float>& expert_latencies,
+    const WdmoeRouteConfig& cfg
+);
+
 } // namespace nexus
