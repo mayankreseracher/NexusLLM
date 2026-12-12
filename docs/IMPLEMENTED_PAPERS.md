@@ -23,5 +23,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 1 | vAttention: Dynamic Memory Management for Serving LLMs without PagedAttention | [2405.04437](https://arxiv.org/abs/2405.04437) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_vattention_mapper.cpp` | full |
 | 27 | PyramidKV: Dynamic KV Cache Compression based on Pyramidal Information Funneling | [2406.02069](https://arxiv.org/abs/2406.02069) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_pyramid_kv.cpp` | full |
 | 11 | MiniCache: KV Cache Compression in Depth Dimension for Large Language Models | [2405.14366](https://arxiv.org/abs/2405.14366) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_minicache_slerp.cpp` | full |
+| 70 | SpinQuant: LLM quantization with learned rotations | [2405.16406](https://arxiv.org/abs/2405.16406) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_spinquant_rotation.cpp` | full |
 
-manifest papers implemented: 19 / 200
+manifest papers implemented: 20 / 200

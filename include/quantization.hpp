@@ -80,6 +80,15 @@ struct QuaRotConfig {
     int bits = 4;                // 4-bit symmetric quantization
 };
 
+// SpinQuant (arXiv:2405.16406, manifest id 70, Bucket 2):
+// Learned orthogonal rotation (Cayley/Givens) to minimize low-bit quantization error (Sec. 3).
+struct SpinQuantConfig {
+    bool enabled = false;        // Default-off
+    int bits = 4;                // Target bitwidth
+    int steps = 25;              // Optimization steps
+    float lr = 0.05f;            // Rotation step size
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -243,6 +252,13 @@ public:
         const std::vector<float>& x,
         const std::vector<int8_t>& signs,
         const QuaRotConfig& cfg = QuaRotConfig{}
+    );
+
+    // SpinQuant (arXiv:2405.16406, manifest id 70, Bucket 2):
+    // Learn an orthogonal rotation R [d x d] minimizing 4-bit quantization MSE on `x`.
+    static std::vector<float> spinquant_optimize_rotation(
+        const std::vector<float>& x,
+        const SpinQuantConfig& cfg = SpinQuantConfig{}
     );
 };
 

@@ -1172,4 +1172,73 @@ float QuantizationKernel::quarot_rotated_dot(
     return static_cast<float>(dot_i) * sw * sx;
 }
 
+// ============================================================================
+// SpinQuant (arXiv:2405.16406, manifest id 70, Bucket 2):
+// Learned orthogonal rotation (Givens/Cayley) minimizing 4-bit quantization MSE (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::spinquant_optimize_rotation(
+    const std::vector<float>& x,
+    const SpinQuantConfig& cfg
+) {
+    const size_t d = x.size();
+    if (!cfg.enabled || d < 2) {
+        return {};
+    }
+
+    // Initialize R = I [d x d]
+    std::vector<float> R(d * d, 0.0f);
+    for (size_t i = 0; i < d; ++i) R[i * d + i] = 1.0f;
+
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    auto quant_mse = [&](const std::vector<float>& R_mat) -> float {
+        std::vector<float> y(d, 0.0f);
+        float max_abs = 1e-8f;
+        for (size_t i = 0; i < d; ++i) {
+            float acc = 0.0f;
+            for (size_t j = 0; j < d; ++j) acc += R_mat[i * d + j] * x[j];
+            y[i] = acc;
+            max_abs = std::max(max_abs, std::fabs(acc));
+        }
+        const float scale = max_abs / static_cast<float>(qmax);
+        float mse = 0.0f;
+        for (size_t i = 0; i < d; ++i) {
+            float q = std::round(y[i] / scale);
+            q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q)) * scale;
+            float diff = y[i] - q;
+            mse += diff * diff;
+        }
+        return mse;
+    };
+
+    float best_mse = quant_mse(R);
+    // Coordinate Givens rotation search on the Stiefel/orthogonal manifold
+    for (int step = 0; step < cfg.steps; ++step) {
+        bool improved = false;
+        const float theta = cfg.lr * std::pow(0.95f, static_cast<float>(step));
+        for (size_t p = 0; p < d; ++p) {
+            for (size_t q = p + 1; q < d; ++q) {
+                for (float sgn : {1.0f, -1.0f}) {
+                    const float c = std::cos(sgn * theta);
+                    const float s = std::sin(sgn * theta);
+                    std::vector<float> R_cand = R;
+                    for (size_t k = 0; k < d; ++k) {
+                        const float rp = R[p * d + k];
+                        const float rq = R[q * d + k];
+                        R_cand[p * d + k] = c * rp - s * rq;
+                        R_cand[q * d + k] = s * rp + c * rq;
+                    }
+                    const float mse_cand = quant_mse(R_cand);
+                    if (mse_cand < best_mse) {
+                        best_mse = mse_cand;
+                        R = std::move(R_cand);
+                        improved = true;
+                    }
+                }
+            }
+        }
+        if (!improved) break;
+    }
+    return R;
+}
+
 } // namespace nexus
