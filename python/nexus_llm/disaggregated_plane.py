@@ -58,6 +58,60 @@ class DisaggregatedControlPlane:
         self.decode_pool.append(task)
         return transfer_packet
 
+
+# ============================================================================
+# DistServe (arXiv:2401.09670, manifest id 130, Bucket 5):
+# Prefill-Decode Goodput-Optimized Disaggregation Planner (Sec. 3-4, single-node).
+# ============================================================================
+class DistServeConfig:
+    def __init__(
+        self,
+        enabled: bool = False,
+        ttft_slo_ms: float = 200.0,
+        tpot_slo_ms: float = 50.0,
+    ):
+        self.enabled = enabled
+        self.ttft_slo_ms = ttft_slo_ms
+        self.tpot_slo_ms = tpot_slo_ms
+
+
+class DistServePlanner:
+    def __init__(self, cfg: DistServeConfig | None = None):
+        self.cfg = cfg or DistServeConfig()
+
+    def optimize_partition(
+        self,
+        total_workers: int,
+        avg_prompt_len: int,
+        avg_decode_len: int,
+        prefill_toks_per_ms: float = 10.0,
+        decode_toks_per_ms: float = 0.2,
+    ) -> dict | None:
+        if not self.cfg.enabled or total_workers < 2:
+            return None
+
+        best = None
+        for n_p in range(1, total_workers):
+            n_d = total_workers - n_p
+            ttft_ms = avg_prompt_len / max(1e-6, prefill_toks_per_ms)
+            tpot_ms = 1.0 / max(1e-6, decode_toks_per_ms)
+            if ttft_ms > self.cfg.ttft_slo_ms or tpot_ms > self.cfg.tpot_slo_ms:
+                continue
+
+            prefill_rps = (n_p * 1000.0) / max(1e-6, ttft_ms)
+            decode_rps = (n_d * 1000.0) / max(1e-6, avg_decode_len * tpot_ms)
+            goodput_rps = min(prefill_rps, decode_rps)
+
+            if best is None or goodput_rps > best["goodput_rps"]:
+                best = {
+                    "n_prefill": n_p,
+                    "n_decode": n_d,
+                    "ttft_ms": ttft_ms,
+                    "tpot_ms": tpot_ms,
+                    "goodput_rps": goodput_rps,
+                }
+        return best
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,
