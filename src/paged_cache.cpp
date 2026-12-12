@@ -2125,4 +2125,16 @@ std::vector<float> reorient_tile(
     return out;
 }
 
+
+// ============================================================================
+// Register-Blocked FA Tile Sizing (arXiv:2602.11016, id 200, Bucket 8)
+// ============================================================================
+size_t register_block_rows(size_t head_dim, const RegisterBlockConfig& cfg) {
+    if (!cfg.enabled) return 1;
+    if (head_dim == 0) return 0;
+    // One query row accumulator plus one score row per tile row.
+    const size_t per_row = 2 * head_dim;
+    return std::max<size_t>(1, cfg.register_budget_floats / per_row);
+}
+
 } // namespace nexus

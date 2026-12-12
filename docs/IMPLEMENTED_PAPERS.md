@@ -202,5 +202,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 196 | FlashAttention on a Napkin: A Diagrammatic Approach to Deep Learning IO-Awareness | [2412.03317](https://arxiv.org/abs/2412.03317) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_flashattention_io_cost.cpp` | full |
 | 197 | Broken Symmetry in BF16 Attention: Why FlashAttention Gradients Blow Up Late in Training | [2609.34272](https://arxiv.org/abs/2609.34272) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_bf16_asymmetry.cpp` | full |
 | 199 | Reorienting the Vector Axis: Restructuring FlashAttention for Long-Vector Processors | [2610.29489](https://arxiv.org/abs/2610.29489) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_reorient_vector_axis.cpp` | full |
+| 200 | From Buffers to Registers: Unlocking Fine-Grained FlashAttention with Hybrid-Bonded 3D NPU Co-Design | [2602.11016](https://arxiv.org/abs/2602.11016) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_register_blocked_fa.cpp` | full |
 
-manifest papers implemented: 198 / 200
+manifest papers implemented: 199 / 200

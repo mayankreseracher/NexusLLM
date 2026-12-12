@@ -1167,4 +1167,15 @@ std::vector<float> reorient_tile(
     const ReorientConfig& cfg
 );
 
+
+// From Buffers to Registers: Fine-Grained FlashAttention (arXiv:2602.11016, manifest id 200, Bucket 8):
+// Register-blocked tile sizing: maximize tile rows fitting a register
+// budget of fp32 accumulators per row (Sec. 3).
+struct RegisterBlockConfig {
+    bool enabled = false;  // Default-off
+    size_t register_budget_floats = 256;
+};
+
+size_t register_block_rows(size_t head_dim, const RegisterBlockConfig& cfg);
+
 } // namespace nexus
