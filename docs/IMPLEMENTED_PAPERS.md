@@ -76,5 +76,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 123 | FluidPD: In-Place Elasticity for SLO-Aware Prefill-Decode Disaggregated LLM Serving | [2610.06917](https://arxiv.org/abs/2610.06917) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_fluidpd_elastic.py` | full |
 | 129 | Callo: Serving Cache-Miss Requests with Speculative Decoding on Invalidated KV under Prefill-Decode Disaggregation | [2611.18459](https://arxiv.org/abs/2611.18459) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_callo_router.py` | full |
 | 135 | ELDR: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving | [2607.00466](https://arxiv.org/abs/2607.00466) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_eldr_router.py` | full |
+| 121 | PDTrim: Targeted Pruning for Prefill-Decode Disaggregation in Inference | [2509.04467](https://arxiv.org/abs/2509.04467) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_pdtrim_pruner.py` | full |
 
-manifest papers implemented: 72 / 200
+manifest papers implemented: 73 / 200

@@ -266,6 +266,28 @@ class ELDRDecodeRouter:
                 best_idx = idx
         return best_idx
 
+
+# ============================================================================
+# PDTrim (arXiv:2509.04467, manifest id 121, Bucket 5):
+# Targeted KV-cache pruning prior to prefill-to-decode transfer (Sec. 3).
+# ============================================================================
+class PDTrimConfig:
+    def __init__(self, enabled: bool = False, keep_ratio: float = 0.5):
+        self.enabled = enabled
+        self.keep_ratio = keep_ratio
+
+
+class PDTrimPruner:
+    def __init__(self, cfg: PDTrimConfig | None = None):
+        self.cfg = cfg or PDTrimConfig()
+
+    def prune_for_transfer(self, token_importance: List[float]) -> List[int] | None:
+        if not self.cfg.enabled or not token_importance:
+            return None
+        k = max(1, int(len(token_importance) * self.cfg.keep_ratio))
+        ranked = sorted(range(len(token_importance)), key=lambda i: token_importance[i], reverse=True)
+        return sorted(ranked[:k])
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,
