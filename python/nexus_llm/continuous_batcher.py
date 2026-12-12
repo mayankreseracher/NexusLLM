@@ -263,3 +263,44 @@ class PreblePromptScheduler:
                 best_score = score
                 best_idx = i
         return best_idx
+
+
+# ============================================================================
+# TurboSpec (arXiv:2406.14066, manifest id 171, Bucket 7):
+# Closed-loop speculation length (gamma) control for serving goodput (Sec. 4).
+# ============================================================================
+class TurboSpecConfig:
+    def __init__(
+        self,
+        enabled: bool = False,
+        min_gamma: int = 1,
+        max_gamma: int = 8,
+        target_acceptance: float = 0.7,
+    ):
+        self.enabled = enabled
+        self.min_gamma = min_gamma
+        self.max_gamma = max_gamma
+        self.target_acceptance = target_acceptance
+
+
+class TurboSpecController:
+    def __init__(self, cfg: TurboSpecConfig | None = None):
+        self.cfg = cfg or TurboSpecConfig()
+
+    def adjust_gamma(
+        self,
+        current_gamma: int,
+        observed_acceptance: float,
+        batch_size: int,
+        max_batch_size: int = 32,
+    ) -> int | None:
+        if not self.cfg.enabled:
+            return None
+        load_frac = batch_size / max(1, max_batch_size)
+        if observed_acceptance >= self.cfg.target_acceptance and load_frac < 0.5:
+            new_gamma = current_gamma + 1
+        elif observed_acceptance < self.cfg.target_acceptance * 0.7 or load_frac > 0.8:
+            new_gamma = current_gamma - 1
+        else:
+            new_gamma = current_gamma
+        return max(self.cfg.min_gamma, min(self.cfg.max_gamma, new_gamma))

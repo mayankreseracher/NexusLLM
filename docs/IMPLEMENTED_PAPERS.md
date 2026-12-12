@@ -37,5 +37,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 20 | LayerKV: Optimizing Large Language Model Serving with Layer-wise KV Cache Management | [2410.00428](https://arxiv.org/abs/2410.00428) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_layerkv_manager.cpp` | full |
 | 16 | InfiniGen: Efficient Generative Inference of Large Language Models with Dynamic KV Cache Management | [2406.19707](https://arxiv.org/abs/2406.19707) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_infinigen_prefetch.cpp` | full |
 | 84 | Faster Cascades via Speculative Decoding | [2405.19261](https://arxiv.org/abs/2405.19261) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_cascade_speculative.cpp` | full |
+| 171 | TurboSpec: Closed-loop Speculation Control System for Optimizing LLM Serving Goodput | [2406.14066](https://arxiv.org/abs/2406.14066) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_turbospec_controller.py` | full |
 
-manifest papers implemented: 33 / 200
+manifest papers implemented: 34 / 200
