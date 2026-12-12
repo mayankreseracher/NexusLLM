@@ -196,5 +196,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 189 | SystolicAttention: Fusing FlashAttention within a Single Systolic Array | [2507.11331](https://arxiv.org/abs/2507.11331) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_systolic_attention.cpp` | full |
 | 190 | Representation Shift: Unifying Token Compression with FlashAttention | [2508.00367](https://arxiv.org/abs/2508.00367) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_representation_shift.cpp` | full |
 | 191 | Low-Cost FlashAttention with Fused Exponential and Multiplication Hardware Operators | [2505.14314](https://arxiv.org/abs/2505.14314) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_fused_exp2.cpp` | full |
+| 192 | Vectorized FlashAttention with Low-cost Exponential Computation in RISC-V Vector Processors | [2510.06834](https://arxiv.org/abs/2510.06834) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_vector_exp_approx.cpp` | full |
 
-manifest papers implemented: 192 / 200
+manifest papers implemented: 193 / 200

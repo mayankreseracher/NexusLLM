@@ -2006,4 +2006,28 @@ float fused_exp2_approx(float x, const FusedExp2Config& cfg) {
     return static_cast<float>(std::ldexp(poly, static_cast<int>(fl)));
 }
 
+
+// ============================================================================
+// Vectorized Schraudolph Exp (arXiv:2510.06834, id 192, Bucket 8)
+// ============================================================================
+std::vector<float> vector_exp_approx(
+    const std::vector<float>& x,
+    const VectorExpConfig& cfg
+) {
+    std::vector<float> out(x.size());
+    for (size_t i = 0; i < x.size(); ++i) {
+        if (!cfg.enabled) { out[i] = std::exp(x[i]); continue; }
+        const double scaled = static_cast<double>(x[i]) * 1512775.0;  // (1<<23)/ln2-ish slope
+        int64_t bits = static_cast<int64_t>(std::llround(scaled)) + (127LL << 23);
+        // Clamp into a sane float range to avoid overflow bit patterns.
+        bits = std::max<int64_t>(bits, 0);
+        bits = std::min<int64_t>(bits, 0x7F7FFFFF);
+        const uint32_t u = static_cast<uint32_t>(bits);
+        float v;
+        std::memcpy(&v, &u, sizeof(float));
+        out[i] = v;
+    }
+    return out;
+}
+
 } // namespace nexus

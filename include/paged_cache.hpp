@@ -1088,4 +1088,18 @@ struct FusedExp2Config {
 
 float fused_exp2_approx(float x, const FusedExp2Config& cfg);
 
+
+// Vectorized FlashAttention with Low-Cost Exponential on RISC-V
+// (arXiv:2510.06834, manifest id 192, Bucket 8):
+// Schraudolph bit-trick vector exp: reinterpret an integer-linear function
+// of x as float bits to approximate e^x over a whole vector (Sec. 3).
+struct VectorExpConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> vector_exp_approx(
+    const std::vector<float>& x,
+    const VectorExpConfig& cfg
+);
+
 } // namespace nexus
