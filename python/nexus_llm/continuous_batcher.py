@@ -839,3 +839,56 @@ class WorkloadDriftDetector:
         z = (wmean - baseline_mean) / (baseline_std / _math_drift.sqrt(len(window_values)))
         return {"window_mean": wmean, "z_score": z, "drifted": abs(z) >= self.cfg.z_threshold}
 
+
+
+class AgenticWorkflowConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class AgenticWorkflowScheduler:
+    """Agentic-workflow data-system scheduling: critical-path list scheduling
+    over the task DAG (longest downstream path first) (Sec. 3)."""
+    def __init__(self, cfg: AgenticWorkflowConfig | None = None):
+        self.cfg = cfg or AgenticWorkflowConfig()
+
+    def topo_order(self, tasks: List[str], deps: Dict[str, List[str]], durations: Dict[str, float]) -> List[str] | None:
+        if not self.cfg.enabled:
+            return None
+        # critical-path (longest downstream) priority via memoized rank
+        children: Dict[str, List[str]] = {t: [] for t in tasks}
+        for t, ds in deps.items():
+            for d in ds:
+                if d in children:
+                    children[d].append(t)
+        rank: Dict[str, float] = {}
+        def compute(t: str, stack: set) -> float:
+            if t in rank:
+                return rank[t]
+            if t in stack:
+                return 0.0
+            stack.add(t)
+            best = 0.0
+            for c in children.get(t, []):
+                best = max(best, compute(c, stack))
+            stack.discard(t)
+            rank[t] = durations.get(t, 1.0) + best
+            return rank[t]
+        for t in tasks:
+            compute(t, set())
+        indeg = {t: len([d for d in deps.get(t, []) if d in set(tasks)]) for t in tasks}
+        ready = sorted([t for t in tasks if indeg[t] == 0], key=lambda t: (-rank.get(t, 0.0), t))
+        order = []
+        taskset = set(tasks)
+        while ready:
+            t = ready.pop(0)
+            order.append(t)
+            for c in children.get(t, []):
+                indeg[c] -= 1
+                if indeg[c] == 0:
+                    ready.append(c)
+            ready.sort(key=lambda x: (-rank.get(x, 0.0), x))
+        if len(order) != len(tasks):
+            return order  # cycle: return partial order
+        return order
+

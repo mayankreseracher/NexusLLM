@@ -141,5 +141,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 175 | Unlock the Potential of Fine-grained LLM Serving via Dynamic Module Scaling | [2507.18006](https://arxiv.org/abs/2507.18006) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_dynamic_module_scaling.py` | full |
 | 176 | Hardware-Software Co-design for 3D-DRAM-based LLM Serving Accelerator | [2603.04797](https://arxiv.org/abs/2603.04797) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_3ddram_tile_packing.py` | full |
 | 177 | A Year in LLM Serving: Workload Evolution, Caching and Load-Balancing | [2608.13573](https://arxiv.org/abs/2608.13573) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_workload_drift.py` | full |
+| 179 | Efficient LLM Serving for Agentic Workflows: A Data Systems Perspective | [2603.16104](https://arxiv.org/abs/2603.16104) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_agentic_workflow_dag.py` | full |
 
-manifest papers implemented: 137 / 200
+manifest papers implemented: 138 / 200
