@@ -617,4 +617,16 @@ std::string prompt_spec_gec_select_source(
     return "BASE_DRAFT";
 }
 
+
+// ============================================================================
+// ELIAS Adaptive Speculative Decoding (arXiv:2612.13901, id 76, Bucket 3)
+// ============================================================================
+size_t elias_adapt_length(float acceptance_rate, const EliasConfig& cfg) {
+    if (!cfg.enabled) return cfg.default_len;
+    const float a = std::max(0.0f, std::min(1.0f, acceptance_rate));
+    size_t len = static_cast<size_t>(std::ceil(a * static_cast<float>(cfg.max_len)));
+    len = std::max(cfg.min_len, std::min(cfg.max_len, len));
+    return len;
+}
+
 } // namespace nexus

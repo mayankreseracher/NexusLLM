@@ -352,4 +352,18 @@ std::string prompt_spec_gec_select_source(
     const PromptSpecGecConfig& cfg
 );
 
+
+// ELIAS: Efficient LLM Inference via Adaptive Speculative Decoding
+// (arXiv:2612.13901, manifest id 76, Bucket 3):
+// Adaptive draft length from the measured acceptance rate, clamped to
+// [min_len, max_len] and monotonic in acceptance (Sec. 3).
+struct EliasConfig {
+    bool enabled = false;              // Default-off
+    size_t default_len = 4;            // Returned when disabled
+    size_t min_len = 1;
+    size_t max_len = 8;
+};
+
+size_t elias_adapt_length(float acceptance_rate, const EliasConfig& cfg);
+
 } // namespace nexus
