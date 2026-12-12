@@ -70,5 +70,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 29 | KVReviver: Reversible KV Cache Compression with Sketch-Based Token Reconstruction | [2512.17917](https://arxiv.org/abs/2512.17917) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvreviver_sketch.cpp` | full |
 | 79 | Decoding Speculative Decoding | [2402.01528](https://arxiv.org/abs/2402.01528) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_optimal_spec_len.cpp` | full |
 | 166 | ScaleLLM: A Resource-Frugal LLM Serving Framework by Optimizing End-to-End Efficiency | [2408.00008](https://arxiv.org/abs/2408.00008) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_scalellm_router.py` | full |
+| 80 | Speculative Speculative Decoding | [2603.03251](https://arxiv.org/abs/2603.03251) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_spec_spec_decoding.cpp` | full |
 
-manifest papers implemented: 66 / 200
+manifest papers implemented: 67 / 200

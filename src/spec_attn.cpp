@@ -528,4 +528,21 @@ size_t compute_optimal_speculative_length(
     return best_gamma;
 }
 
+// ============================================================================
+// Speculative Speculative Decoding (arXiv:2603.03251, manifest id 80, Bucket 3):
+// Pre-drafted next-step branch cache overlapping draft & verification (Sec. 3).
+// ============================================================================
+SpecSpecPrefetcher::SpecSpecPrefetcher(const SpecSpecConfig& cfg) : cfg_(cfg) {}
+
+void SpecSpecPrefetcher::cache_predraft(int32_t predicted_accept_tok, std::vector<int32_t> next_draft) {
+    if (!cfg_.enabled) return;
+    predraft_cache_[predicted_accept_tok] = std::move(next_draft);
+}
+
+std::vector<int32_t> SpecSpecPrefetcher::lookup_predraft(int32_t actual_accept_tok) const {
+    if (!cfg_.enabled) return {};
+    auto it = predraft_cache_.find(actual_accept_tok);
+    return (it != predraft_cache_.end()) ? it->second : std::vector<int32_t>{};
+}
+
 } // namespace nexus
