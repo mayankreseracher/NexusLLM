@@ -764,3 +764,23 @@ class CronusPartialSplitPlanner:
         split = num_layers - n_remote
         return [i >= split for i in range(num_layers)]
 
+
+
+class SplitDecodeConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class SplitDecodeEvaluator:
+    """Should decode be split across nodes? Split only when per-token decode
+    savings over the whole sequence exceed total KV transfer cost (Sec. 3)."""
+    def __init__(self, cfg: SplitDecodeConfig | None = None):
+        self.cfg = cfg or SplitDecodeConfig()
+
+    def evaluate(self, num_decode_tokens: int, transfer_s_per_token: float, decode_saving_s_per_token: float) -> Dict[str, Any] | None:
+        if not self.cfg.enabled:
+            return None
+        saving = num_decode_tokens * decode_saving_s_per_token
+        cost = num_decode_tokens * transfer_s_per_token
+        return {"total_saving_s": saving, "total_transfer_s": cost, "should_split": saving > cost}
+
