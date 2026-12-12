@@ -715,4 +715,15 @@ std::vector<size_t> meda_allocate_layer_budgets(
     const MEDAConfig& cfg
 );
 
+// SpindleKV (arXiv:2507.06517, manifest id 36, Bucket 1):
+// Spindle-shaped layer-wise KV budget allocation peaking in middle layers (Sec. 3).
+struct SpindleKVConfig {
+    bool enabled = false;           // Default-off
+    size_t num_layers = 32;         // Total layers
+    size_t base_budget = 64;        // Average budget per layer
+    float spindle_peak_ratio = 1.5f;// Middle-layer peak / endpoint ratio
+};
+
+std::vector<size_t> spindlekV_allocate_budgets(const SpindleKVConfig& cfg);
+
 } // namespace nexus

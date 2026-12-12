@@ -1235,4 +1235,36 @@ std::vector<size_t> meda_allocate_layer_budgets(
     return budgets;
 }
 
+// ============================================================================
+// SpindleKV (arXiv:2507.06517, manifest id 36, Bucket 1):
+// Spindle-shaped layer-wise KV budget allocation peaking in middle layers (Sec. 3).
+// ============================================================================
+std::vector<size_t> spindlekV_allocate_budgets(const SpindleKVConfig& cfg) {
+    if (!cfg.enabled || cfg.num_layers == 0 || cfg.base_budget == 0) {
+        return {};
+    }
+    const size_t L = cfg.num_layers;
+    if (L == 1) return {cfg.base_budget};
+
+    // Tent/spindle profile: w(l) = 1.0 + (peak_ratio - 1.0) * (1.0 - |2*l/(L-1) - 1.0|)
+    std::vector<double> weights(L, 1.0);
+    double sum_w = 0.0;
+    const double amp = std::max(0.0, static_cast<double>(cfg.spindle_peak_ratio) - 1.0);
+    for (size_t l = 0; l < L; ++l) {
+        double norm_pos = (2.0 * static_cast<double>(l)) / static_cast<double>(L - 1) - 1.0;
+        weights[l] = 1.0 + amp * (1.0 - std::fabs(norm_pos));
+        sum_w += weights[l];
+    }
+
+    const size_t total = L * cfg.base_budget;
+    std::vector<size_t> budgets(L, 0);
+    size_t allocated = 0;
+    for (size_t l = 0; l < L; ++l) {
+        budgets[l] = static_cast<size_t>(std::floor(static_cast<double>(total) * (weights[l] / sum_w)));
+        allocated += budgets[l];
+    }
+    budgets[L / 2] += (total - allocated);
+    return budgets;
+}
+
 } // namespace nexus

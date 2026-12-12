@@ -54,5 +54,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 174 | TimelyLLM: Segmented LLM Serving System for Time-sensitive Robotic Applications | [2412.18695](https://arxiv.org/abs/2412.18695) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_timelyllm_scheduler.py` | full |
 | 12 | Mell: Memory-Efficient Large Language Model Serving via Multi-GPU KV Cache Management | [2501.06709](https://arxiv.org/abs/2501.06709) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_mell_balancer.cpp` | full |
 | 41 | MEDA: Dynamic KV Cache Allocation for Efficient Multimodal Long-Context Inference | [2502.17599](https://arxiv.org/abs/2502.17599) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_meda_allocation.cpp` | full |
+| 36 | SpindleKV: A Novel KV Cache Reduction Method Balancing Both Shallow and Deep Layers | [2507.06517](https://arxiv.org/abs/2507.06517) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_spindlekV.cpp` | full |
 
-manifest papers implemented: 50 / 200
+manifest papers implemented: 51 / 200
