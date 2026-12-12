@@ -757,3 +757,29 @@ class MoeTopologySelector:
         mesh = self.estimate("MESH", num_gpus, msg_bytes, bw_bytes_per_s, hop_latency_s)
         return "RING" if ring <= mesh else "MESH"
 
+
+
+import math as _math_scale
+
+
+class DynamicModuleScalingConfig:
+    def __init__(self, enabled: bool = False, max_scale: float = 4.0):
+        self.enabled = enabled
+        self.max_scale = max_scale
+
+
+class DynamicModuleScaler:
+    """Fine-grained dynamic module scaling: scale each serving module's
+    replicas in proportion to its measured load, clamped to max_scale (Sec. 3)."""
+    def __init__(self, cfg: DynamicModuleScalingConfig | None = None):
+        self.cfg = cfg or DynamicModuleScalingConfig()
+
+    def scale_replicas(self, stage_loads: Dict[str, float], base_load: float) -> Dict[str, int] | None:
+        if not self.cfg.enabled or base_load <= 0:
+            return None
+        out = {}
+        for stage, load in stage_loads.items():
+            scaled = load / base_load
+            out[stage] = max(1, int(_math_scale.ceil(min(scaled, self.cfg.max_scale))))
+        return out
+
