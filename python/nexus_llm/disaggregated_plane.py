@@ -621,3 +621,38 @@ class UnifiedPdRouter:
         frac = prompt_tokens / total
         return "DISAGGREGATED" if frac >= self.cfg.disagg_prompt_fraction else "COLOCATED"
 
+
+
+class PowerAwareConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class PowerAwareProvisioner:
+    """Analytical power-aware provisioning: greedily add the prefill/decode
+    unit with the best throughput-per-watt until the power budget is spent (Sec. 3)."""
+    def __init__(self, cfg: PowerAwareConfig | None = None):
+        self.cfg = cfg or PowerAwareConfig()
+
+    def provision(self, power_budget_w: float, prefill_power_w: float, decode_power_w: float,
+                  prefill_tput: float, decode_tput: float, max_prefill: int, max_decode: int) -> Dict[str, Any] | None:
+        if not self.cfg.enabled or prefill_power_w <= 0 or decode_power_w <= 0:
+            return None
+        np_ = nd_ = 0
+        spent = 0.0
+        while True:
+            cand = []
+            if np_ < max_prefill and spent + prefill_power_w <= power_budget_w:
+                cand.append((prefill_tput / prefill_power_w, "P"))
+            if nd_ < max_decode and spent + decode_power_w <= power_budget_w:
+                cand.append((decode_tput / decode_power_w, "D"))
+            if not cand:
+                break
+            cand.sort(reverse=True)
+            if cand[0][1] == "P":
+                np_ += 1; spent += prefill_power_w
+            else:
+                nd_ += 1; spent += decode_power_w
+        return {"prefill_units": np_, "decode_units": nd_, "power_w": spent,
+                "total_tput": np_ * prefill_tput + nd_ * decode_tput}
+
