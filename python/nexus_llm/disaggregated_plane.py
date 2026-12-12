@@ -501,3 +501,31 @@ class ReliabilityGateRouter:
             mask[i] = True
         return mask
 
+
+
+class LoipConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class LoipPipelinePlanner:
+    """Lossless offloading pipeline: two-stage flow-shop makespan when CPU
+    offload chunks overlap GPU compute chunks (Sec. 3)."""
+    def __init__(self, cfg: LoipConfig | None = None):
+        self.cfg = cfg or LoipConfig()
+
+    def pipeline_makespan(self, gpu_compute_s: float, cpu_offload_s: float, num_chunks: int) -> Dict[str, Any] | None:
+        if not self.cfg.enabled:
+            return None
+        n = max(1, int(num_chunks))
+        oc, cc = cpu_offload_s / n, gpu_compute_s / n
+        # two-machine flow shop completion recurrence
+        finish_offload = oc
+        finish_compute = 0.0
+        for _ in range(n):
+            finish_compute = max(finish_compute, finish_offload) + cc
+            finish_offload += oc
+        sequential = gpu_compute_s + cpu_offload_s
+        return {"makespan_s": finish_compute, "sequential_s": sequential,
+                "speedup": sequential / finish_compute if finish_compute > 0 else 1.0}
+

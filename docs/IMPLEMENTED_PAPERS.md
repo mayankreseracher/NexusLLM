@@ -112,5 +112,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 112 | Layer-wise CPU-GPU Scheduling for LLM Inference on Memory-Limited Consumer GPUs | [2611.01393](https://arxiv.org/abs/2611.01393) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_layerwise_cpugpu_schedule.py` | full |
 | 113 | Accuracy-Delay Trade-Off in LLM Offloading via Token-Level Uncertainty | [2602.07958](https://arxiv.org/abs/2602.07958) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_uncertainty_offloading.py` | full |
 | 114 | Routing Without Training: Controllable-Ratio LLM Offloading via Reliability Gating | [2607.20481](https://arxiv.org/abs/2607.20481) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_reliability_gate_routing.py` | full |
+| 115 | LOIP:Collaborative Lossless LLM Inference Serving with Offloading-based Pipeline Parallelism on Edge Devices | [2512.21835](https://arxiv.org/abs/2512.21835) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_loip_pipeline.py` | full |
 
-manifest papers implemented: 108 / 200
+manifest papers implemented: 109 / 200
