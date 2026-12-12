@@ -1088,4 +1088,43 @@ std::vector<float> residual_vq_encode_decode(
     return recon;
 }
 
+// ============================================================================
+// CSKV (arXiv:2409.10593, manifest id 33, Bucket 1):
+// Channel-wise KV cache shrinking retaining top-energy channels (Sec. 3).
+// ============================================================================
+std::vector<float> cskv_shrink_channels(
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const CSKVConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || cfg.keep_channels == 0 ||
+        kv_seq.empty() || (kv_seq.size() % head_dim) != 0) {
+        return {};
+    }
+    const size_t seq_len = kv_seq.size() / head_dim;
+    const size_t k = std::min(cfg.keep_channels, head_dim);
+
+    std::vector<std::pair<double, size_t>> energy(head_dim, {0.0, 0});
+    for (size_t d = 0; d < head_dim; ++d) energy[d].second = d;
+    for (size_t t = 0; t < seq_len; ++t) {
+        for (size_t d = 0; d < head_dim; ++d) {
+            double v = kv_seq[t * head_dim + d];
+            energy[d].first += v * v;
+        }
+    }
+    std::partial_sort(energy.begin(), energy.begin() + k, energy.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> kept_dims(k);
+    for (size_t i = 0; i < k; ++i) kept_dims[i] = energy[i].second;
+    std::sort(kept_dims.begin(), kept_dims.end());
+
+    std::vector<float> out(seq_len * k, 0.0f);
+    for (size_t t = 0; t < seq_len; ++t) {
+        for (size_t i = 0; i < k; ++i) {
+            out[t * k + i] = kv_seq[t * head_dim + kept_dims[i]];
+        }
+    }
+    return out;
+}
+
 } // namespace nexus

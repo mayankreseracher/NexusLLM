@@ -651,4 +651,17 @@ std::vector<float> residual_vq_encode_decode(
     const ResidualVQConfig& cfg
 );
 
+// CSKV (arXiv:2409.10593, manifest id 33, Bucket 1):
+// Channel-wise KV cache shrinking retaining top-energy channels (Sec. 3).
+struct CSKVConfig {
+    bool enabled = false;       // Default-off
+    size_t keep_channels = 4;   // Number of channels retained per token
+};
+
+std::vector<float> cskv_shrink_channels(
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const CSKVConfig& cfg
+);
+
 } // namespace nexus
