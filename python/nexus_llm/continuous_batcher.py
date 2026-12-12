@@ -331,3 +331,26 @@ class ConveyorToolScheduler:
         if e_idx == -1:
             return None
         return stream_buffer[s_idx + len(self.cfg.start_tag) : e_idx]
+
+
+# ============================================================================
+# TimelyLLM (arXiv:2412.18695, manifest id 174, Bucket 7):
+# Urgency-based segmented EDF scheduling for time-sensitive requests (Sec. 3).
+# ============================================================================
+class TimelyLLMConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class TimelyLLMScheduler:
+    def __init__(self, cfg: TimelyLLMConfig | None = None):
+        self.cfg = cfg or TimelyLLMConfig()
+
+    def schedule_by_urgency(self, requests: List[Dict[str, Any]]) -> List[Dict[str, Any]] | None:
+        if not self.cfg.enabled:
+            return None
+        # Sort by least slack: (deadline_ms - est_exec_ms) ascending
+        return sorted(
+            requests,
+            key=lambda r: float(r["deadline_ms"]) - float(r.get("est_exec_ms", 0.0)),
+        )
