@@ -106,6 +106,13 @@ struct ButterflyQuantConfig {
     float angle = 0.785398f; // pi/4 butterfly mixing angle
 };
 
+// Minimize Quantization Output Error with Bias Compensation (arXiv:2404.01892, manifest id 53, Bucket 2):
+// Activation-weighted bias compensation for unbiased quantized linear outputs (Sec. 3).
+struct BiasCompQuantConfig {
+    bool enabled = false;  // Default-off
+    int bits = 4;          // Target bitwidth
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -295,6 +302,15 @@ public:
     static std::vector<float> butterfly_quantize(
         const std::vector<float>& x,
         const ButterflyQuantConfig& cfg
+    );
+
+    // Minimize Quantization Output Error with Bias Compensation (arXiv:2404.01892, manifest id 53, Bucket 2):
+    // Compute bias compensation delta_b = (w - q(w)) . mean_x.
+    static float compute_bias_compensation(
+        const std::vector<float>& w,
+        const std::vector<float>& mean_x,
+        const BiasCompQuantConfig& cfg,
+        std::vector<float>& q_w_out
     );
 };
 

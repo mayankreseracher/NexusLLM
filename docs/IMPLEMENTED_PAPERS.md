@@ -89,5 +89,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 37 | Towards More Economical Context-Augmented LLM Generation by Reusing Stored KV Cache | [2503.14647](https://arxiv.org/abs/2503.14647) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_economical_kv_reuse.cpp` | full |
 | 9 | A Method for Building Large Language Models with Predefined KV Cache Capacity | [2411.15785](https://arxiv.org/abs/2411.15785) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_bounded_cache.cpp` | full |
 | 57 | ButterflyQuant: Ultra-low-bit LLM Quantization through Learnable Orthogonal Butterfly Transforms | [2509.09679](https://arxiv.org/abs/2509.09679) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_butterfly_quant.cpp` | full |
+| 53 | Minimize Quantization Output Error with Bias Compensation | [2404.01892](https://arxiv.org/abs/2404.01892) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_bias_comp_quant.cpp` | full |
 
-manifest papers implemented: 85 / 200
+manifest papers implemented: 86 / 200

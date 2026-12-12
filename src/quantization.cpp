@@ -1336,4 +1336,34 @@ std::vector<float> QuantizationKernel::butterfly_quantize(
     return y;
 }
 
+// ============================================================================
+// Minimize Quantization Output Error with Bias Compensation (arXiv:2404.01892, manifest id 53, Bucket 2):
+// Activation-weighted bias compensation for unbiased quantized linear outputs (Sec. 3).
+// ============================================================================
+float QuantizationKernel::compute_bias_compensation(
+    const std::vector<float>& w,
+    const std::vector<float>& mean_x,
+    const BiasCompQuantConfig& cfg,
+    std::vector<float>& q_w_out
+) {
+    if (!cfg.enabled || w.empty() || w.size() != mean_x.size()) {
+        q_w_out.clear();
+        return 0.0f;
+    }
+    float max_abs = 1e-8f;
+    for (float v : w) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = max_abs / static_cast<float>(qmax);
+
+    q_w_out.resize(w.size());
+    double delta_b = 0.0;
+    for (size_t i = 0; i < w.size(); ++i) {
+        float q = std::round(w[i] / scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q)) * scale;
+        q_w_out[i] = q;
+        delta_b += static_cast<double>(w[i] - q) * static_cast<double>(mean_x[i]);
+    }
+    return static_cast<float>(delta_b);
+}
+
 } // namespace nexus
