@@ -99,5 +99,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 62 | BTC-LLM: Efficient Sub-1-Bit LLM Quantization via Learnable Transformation and Binary Codebook | [2506.12040](https://arxiv.org/abs/2506.12040) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_btc_sub1bit.cpp` | full |
 | 61 | WINDQuant: Weight-Informed Neural Decision-Making for Global Mixed-Precision LLM Quantization | [2605.26660](https://arxiv.org/abs/2605.26660) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_windquant.cpp` | full |
 | 54 | Optimizing Large Language Model Training Using FP4 Quantization | [2501.17116](https://arxiv.org/abs/2501.17116) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_fp4_e2m1.cpp` | full |
+| 50 | WUSH: Near-Optimal Adaptive Transforms for LLM Quantization | [2512.00956](https://arxiv.org/abs/2512.00956) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_wush_quant.cpp` | full |
 
-manifest papers implemented: 95 / 200
+manifest papers implemented: 96 / 200

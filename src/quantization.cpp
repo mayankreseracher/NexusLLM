@@ -1602,4 +1602,43 @@ std::vector<float> QuantizationKernel::fp4_e2m1_quantize(
     return out;
 }
 
+// ============================================================================
+// WUSH (arXiv:2512.00956, manifest id 50, Bucket 2):
+// Weighted/scaled Hadamard adaptive transform for low-bit quantization (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::wush_adaptive_quantize(
+    const std::vector<float>& x,
+    const std::vector<float>& diag_scales,
+    const std::vector<int8_t>& signs,
+    const WushConfig& cfg
+) {
+    const size_t n = x.size();
+    if (!cfg.enabled || n == 0 || diag_scales.size() != n || signs.size() != n || (n & (n - 1)) != 0) {
+        return {};
+    }
+    std::vector<float> y(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        y[i] = x[i] / std::max(1e-6f, diag_scales[i]);
+    }
+    fwht_rotate(y.data(), n, signs.data());
+
+    float max_abs = 1e-8f;
+    for (float v : y) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float q_scale = max_abs / static_cast<float>(qmax);
+    for (float& v : y) {
+        float q = std::round(v / q_scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+        v = q * q_scale;
+    }
+
+    // Inverse FWHT (transpose with same signs) and rescale by diag_scales
+    std::vector<int8_t> ones(n, 1);
+    fwht_rotate(y.data(), n, ones.data());
+    for (size_t i = 0; i < n; ++i) {
+        y[i] = (y[i] * static_cast<float>(signs[i])) * std::max(1e-6f, diag_scales[i]);
+    }
+    return y;
+}
+
 } // namespace nexus

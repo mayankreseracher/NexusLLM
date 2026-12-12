@@ -157,6 +157,13 @@ struct FP4Config {
     size_t block_size = 16;  // Block size for FP4 scaling
 };
 
+// WUSH (arXiv:2512.00956, manifest id 50, Bucket 2):
+// Weighted/scaled Hadamard adaptive transform for low-bit quantization (Sec. 3).
+struct WushConfig {
+    bool enabled = false;  // Default-off
+    int bits = 4;          // Target bitwidth
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -400,6 +407,15 @@ public:
     static std::vector<float> fp4_e2m1_quantize(
         const std::vector<float>& x,
         const FP4Config& cfg
+    );
+
+    // WUSH (arXiv:2512.00956, manifest id 50, Bucket 2):
+    // Apply diagonal scaling + FWHT, quantize, and invert.
+    static std::vector<float> wush_adaptive_quantize(
+        const std::vector<float>& x,
+        const std::vector<float>& diag_scales,
+        const std::vector<int8_t>& signs,
+        const WushConfig& cfg
     );
 };
 
