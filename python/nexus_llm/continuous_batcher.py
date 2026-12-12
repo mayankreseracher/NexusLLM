@@ -647,3 +647,28 @@ class BurstGptCharacterizer:
         return {"mean": mean, "peak": max(counts_per_window), "peak_to_mean": (max(counts_per_window) / mean if mean > 0 else 0.0),
                 "cv": (std / mean if mean > 0 else 0.0)}
 
+
+
+class SoftwareAgingConfig:
+    def __init__(self, enabled: bool = False, slowdown_threshold: float = 0.2):
+        self.enabled = enabled
+        self.slowdown_threshold = slowdown_threshold
+
+
+class SoftwareAgingMonitor:
+    """Software aging in GPU serving: linear degradation model of throughput
+    with age; trigger rejuvenation past the slowdown threshold (Sec. 3)."""
+    def __init__(self, cfg: SoftwareAgingConfig | None = None):
+        self.cfg = cfg or SoftwareAgingConfig()
+
+    def predicted_slowdown(self, age_hours: float, degradation_per_hour: float) -> float | None:
+        if not self.cfg.enabled:
+            return None
+        return max(0.0, age_hours * degradation_per_hour)
+
+    def should_rejuvenate(self, age_hours: float, degradation_per_hour: float) -> bool | None:
+        s = self.predicted_slowdown(age_hours, degradation_per_hour)
+        if s is None:
+            return None
+        return s >= self.cfg.slowdown_threshold
+

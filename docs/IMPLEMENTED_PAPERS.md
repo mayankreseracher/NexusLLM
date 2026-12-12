@@ -134,5 +134,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 162 | ExaServe: Large-Scale LLM Serving on Exascale HPC Systems | [2609.10812](https://arxiv.org/abs/2609.10812) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_exaserve_scheduler.py` | full |
 | 163 | Tropical: Enhancing SLO Attainment in Disaggregated LLM Serving via SLO-Aware Multiplexing | [2606.16264](https://arxiv.org/abs/2606.16264) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_tropical_slo_routing.py` | full |
 | 164 | BurstGPT: A Real-world Workload Dataset to Optimize LLM Serving Systems | [2401.17644](https://arxiv.org/abs/2401.17644) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_burstgpt_characterization.py` | full |
+| 165 | Characterizing Software Aging in GPU-Based LLM Serving Systems | [2606.11916](https://arxiv.org/abs/2606.11916) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_software_aging.py` | full |
 
-manifest papers implemented: 130 / 200
+manifest papers implemented: 131 / 200
