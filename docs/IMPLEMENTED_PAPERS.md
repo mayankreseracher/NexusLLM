@@ -41,5 +41,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 18 | KV-CAR: KV Cache Compression using Autoencoders and KV Reuse in Large Language Models | [2512.06727](https://arxiv.org/abs/2512.06727) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvcar_autoencoder.cpp` | full |
 | 7 | KVLink: Accelerating Large Language Models via Efficient KV Cache Reuse | [2502.16002](https://arxiv.org/abs/2502.16002) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_kvlink_rope.cpp` | full |
 | 40 | G-KV: Decoding-Time KV Cache Eviction with Global Attention | [2512.00504](https://arxiv.org/abs/2512.00504) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_gkv_eviction.cpp` | full |
+| 32 | WindowKV: Task-Adaptive Group-Wise KV Cache Window Selection for Efficient LLM Inference | [2503.17922](https://arxiv.org/abs/2503.17922) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_windowkv.cpp` | full |
 
-manifest papers implemented: 37 / 200
+manifest papers implemented: 38 / 200

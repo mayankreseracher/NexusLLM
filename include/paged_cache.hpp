@@ -595,4 +595,16 @@ private:
     std::vector<float> global_scores_;
 };
 
+// WindowKV (arXiv:2503.17922, manifest id 32, Bucket 1):
+// Task-adaptive group-wise localized KV window selection (Sec. 3).
+struct WindowKVConfig {
+    bool enabled = false;        // Default-off
+    size_t window_size = 8;      // Contiguous window size per group
+};
+
+std::vector<size_t> windowkv_select_window(
+    const std::vector<float>& token_scores,
+    const WindowKVConfig& cfg
+);
+
 } // namespace nexus

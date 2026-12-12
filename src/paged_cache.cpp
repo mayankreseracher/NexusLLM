@@ -958,4 +958,35 @@ std::vector<size_t> GKVTracker::select_retained() const {
     return out;
 }
 
+// ============================================================================
+// WindowKV (arXiv:2503.17922, manifest id 32, Bucket 1):
+// Task-adaptive group-wise localized KV window selection (Sec. 3).
+// ============================================================================
+std::vector<size_t> windowkv_select_window(
+    const std::vector<float>& token_scores,
+    const WindowKVConfig& cfg
+) {
+    const size_t n = token_scores.size();
+    if (!cfg.enabled || n == 0 || cfg.window_size == 0) {
+        return {};
+    }
+    const size_t w = std::min(cfg.window_size, n);
+    double cur_sum = 0.0;
+    for (size_t i = 0; i < w; ++i) cur_sum += token_scores[i];
+    double best_sum = cur_sum;
+    size_t best_start = 0;
+
+    for (size_t i = w; i < n; ++i) {
+        cur_sum += token_scores[i] - token_scores[i - w];
+        if (cur_sum > best_sum) {
+            best_sum = cur_sum;
+            best_start = i - w + 1;
+        }
+    }
+    std::vector<size_t> out;
+    out.reserve(w);
+    for (size_t i = 0; i < w; ++i) out.push_back(best_start + i);
+    return out;
+}
+
 } // namespace nexus
