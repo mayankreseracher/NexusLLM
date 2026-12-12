@@ -318,6 +318,30 @@ class DualScaleDVFSController:
             return self.cfg.decode_freq_mhz
         return self.cfg.prefill_freq_mhz
 
+
+# ============================================================================
+# SpectrumKV (arXiv:2606.08635, manifest id 138, Bucket 5):
+# Per-token mixed-precision KV cache transfer for PD disaggregation (Sec. 3).
+# ============================================================================
+class SpectrumKVConfig:
+    def __init__(self, enabled: bool = False, high_prec_ratio: float = 0.25):
+        self.enabled = enabled
+        self.high_prec_ratio = high_prec_ratio
+
+
+class SpectrumKVTransferPlanner:
+    def __init__(self, cfg: SpectrumKVConfig | None = None):
+        self.cfg = cfg or SpectrumKVConfig()
+
+    def assign_transfer_bits(self, token_importance: List[float]) -> List[int] | None:
+        if not self.cfg.enabled or not token_importance:
+            return None
+        n = len(token_importance)
+        k_high = max(1, int(n * self.cfg.high_prec_ratio))
+        ranked = sorted(range(n), key=lambda i: token_importance[i], reverse=True)
+        high_set = set(ranked[:k_high])
+        return [16 if i in high_set else 4 for i in range(n)]
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,

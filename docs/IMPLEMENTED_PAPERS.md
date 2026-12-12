@@ -78,5 +78,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 135 | ELDR: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving | [2607.00466](https://arxiv.org/abs/2607.00466) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_eldr_router.py` | full |
 | 121 | PDTrim: Targeted Pruning for Prefill-Decode Disaggregation in Inference | [2509.04467](https://arxiv.org/abs/2509.04467) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_pdtrim_pruner.py` | full |
 | 140 | DualScale: Energy-Efficient Disaggregated LLM Serving via Phase-Aware Placement and DVFS | [2602.18755](https://arxiv.org/abs/2602.18755) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_dualscale_dvfs.py` | full |
+| 138 | SpectrumKV: Per-Token Mixed-Precision KV Cache Transfer for Prefill-Decode Disaggregated LLM Serving | [2606.08635](https://arxiv.org/abs/2606.08635) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_spectrumkv_transfer.py` | full |
 
-manifest papers implemented: 74 / 200
+manifest papers implemented: 75 / 200
