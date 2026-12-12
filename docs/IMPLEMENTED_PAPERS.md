@@ -66,5 +66,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 139 | NetKV: Network-Aware Decode Instance Selection for Disaggregated LLM Inference | [2606.03910](https://arxiv.org/abs/2606.03910) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_netkv_selector.py` | full |
 | 10 | $A^3$: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving | [2511.17560](https://arxiv.org/abs/2511.17560) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_a3_kv_fusion.cpp` | full |
 | 5 | Behavior-Preserving KV Cache Compression | [2610.06479](https://arxiv.org/abs/2610.06479) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_behavior_preserving_kv.cpp` | full |
+| 23 | AnTKV: Anchor Token-Aware Sub-Bit Vector Quantization for KV Cache in Large Language Models | [2506.19505](https://arxiv.org/abs/2506.19505) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_antkv.cpp` | full |
 
-manifest papers implemented: 62 / 200
+manifest papers implemented: 63 / 200

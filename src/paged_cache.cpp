@@ -1459,4 +1459,48 @@ std::vector<size_t> behavior_preserving_prune(
     return kept;
 }
 
+// ============================================================================
+// AnTKV (arXiv:2506.19505, manifest id 23, Bucket 1):
+// Anchor-token-aware KV quantization (preserves high-norm anchor tokens in FP32, Sec. 3).
+// ============================================================================
+std::vector<float> antkv_quantize_with_anchors(
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const AnTKVConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || kv_seq.empty() || (kv_seq.size() % head_dim) != 0) {
+        return {};
+    }
+    const size_t seq_len = kv_seq.size() / head_dim;
+    std::vector<std::pair<double, size_t>> norms(seq_len);
+    for (size_t t = 0; t < seq_len; ++t) {
+        double n2 = 0.0;
+        for (size_t d = 0; d < head_dim; ++d) {
+            double v = kv_seq[t * head_dim + d];
+            n2 += v * v;
+        }
+        norms[t] = {n2, t};
+    }
+    const size_t k_anch = std::min(cfg.num_anchor_tokens, seq_len);
+    std::partial_sort(norms.begin(), norms.begin() + k_anch, norms.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<bool> is_anchor(seq_len, false);
+    for (size_t i = 0; i < k_anch; ++i) is_anchor[norms[i].second] = true;
+
+    std::vector<float> out(kv_seq.size(), 0.0f);
+    for (size_t t = 0; t < seq_len; ++t) {
+        const float* src = kv_seq.data() + t * head_dim;
+        float* dst = out.data() + t * head_dim;
+        if (is_anchor[t]) {
+            std::copy(src, src + head_dim, dst);
+        } else {
+            float sum_abs = 0.0f;
+            for (size_t d = 0; d < head_dim; ++d) sum_abs += std::fabs(src[d]);
+            float scale = sum_abs / static_cast<float>(head_dim);
+            for (size_t d = 0; d < head_dim; ++d) dst[d] = (src[d] >= 0.0f) ? scale : -scale;
+        }
+    }
+    return out;
+}
+
 } // namespace nexus

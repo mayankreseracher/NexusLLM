@@ -801,4 +801,17 @@ std::vector<size_t> behavior_preserving_prune(
     const BehaviorPreservingKVConfig& cfg
 );
 
+// AnTKV (arXiv:2506.19505, manifest id 23, Bucket 1):
+// Anchor-token-aware KV quantization (preserves high-norm anchor tokens in FP32, Sec. 3).
+struct AnTKVConfig {
+    bool enabled = false;          // Default-off
+    size_t num_anchor_tokens = 1;  // Number of high-norm anchor tokens kept in FP32
+};
+
+std::vector<float> antkv_quantize_with_anchors(
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const AnTKVConfig& cfg
+);
+
 } // namespace nexus
