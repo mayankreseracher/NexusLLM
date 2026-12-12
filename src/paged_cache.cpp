@@ -473,4 +473,38 @@ size_t VAttentionVirtualMapper::mapped_page_count(uint64_t seq_id) const {
     return (it != seq_virtual_to_physical_.end()) ? it->second.size() : 0;
 }
 
+// ============================================================================
+// PyramidKV (arXiv:2406.02069, manifest id 27, Bucket 1):
+// Pyramidal layer-wise KV cache budget allocation (Sec. 3.2).
+// ============================================================================
+std::vector<size_t> compute_pyramid_kv_budgets(const PyramidKVConfig& cfg) {
+    if (!cfg.enabled || cfg.num_layers == 0 || cfg.base_budget == 0) {
+        return {};
+    }
+    const size_t L = cfg.num_layers;
+    if (L == 1) return {cfg.base_budget};
+
+    // Linearly funnel from max_b at layer 0 to min_b at layer L-1 such that mean == base_budget
+    const double total = static_cast<double>(L * cfg.base_budget);
+    const double ratio = std::max(1.0, static_cast<double>(cfg.beta));
+    const double min_b = (2.0 * static_cast<double>(cfg.base_budget)) / (ratio + 1.0);
+    const double max_b = ratio * min_b;
+
+    std::vector<size_t> budgets(L, 0);
+    size_t sum = 0;
+    for (size_t l = 0; l < L; ++l) {
+        const double frac = static_cast<double>(l) / static_cast<double>(L - 1);
+        const double b = max_b - frac * (max_b - min_b);
+        budgets[l] = static_cast<size_t>(std::round(b));
+        sum += budgets[l];
+    }
+    // Adjust layer 0 for exact total-budget conservation
+    if (sum < static_cast<size_t>(total)) {
+        budgets[0] += static_cast<size_t>(total) - sum;
+    } else if (sum > static_cast<size_t>(total) && budgets[0] > (sum - static_cast<size_t>(total))) {
+        budgets[0] -= (sum - static_cast<size_t>(total));
+    }
+    return budgets;
+}
+
 } // namespace nexus

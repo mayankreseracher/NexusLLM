@@ -399,4 +399,15 @@ private:
     std::unordered_map<uint64_t, std::vector<int32_t>> seq_virtual_to_physical_;
 };
 
+// PyramidKV (arXiv:2406.02069, manifest id 27, Bucket 1):
+// Pyramidal layer-wise KV cache budget allocation (larger in shallow layers, smaller in deep layers, Sec. 3.2).
+struct PyramidKVConfig {
+    bool enabled = false;      // Default-off
+    size_t num_layers = 32;    // Total transformer layers
+    size_t base_budget = 64;   // Average tokens/pages per layer
+    float beta = 2.0f;         // Pyramid ratio (shallow_budget / deep_budget)
+};
+
+std::vector<size_t> compute_pyramid_kv_budgets(const PyramidKVConfig& cfg);
+
 } // namespace nexus
