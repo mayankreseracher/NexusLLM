@@ -674,4 +674,18 @@ bool secure_spec_accept(
     return rank < cfg.trust_topk;
 }
 
+
+// ============================================================================
+// Multilingual Speculation Length (arXiv:2605.30580, id 86, Bucket 3)
+// ============================================================================
+size_t multilingual_spec_length(const std::string& language, const MultilingualSpecConfig& cfg) {
+    if (!cfg.enabled) return cfg.base_len;
+    float f = 1.0f;
+    if (language == "en") f = cfg.fertility_en;
+    else if (language == "zh") f = cfg.fertility_zh;
+    else if (language == "ar") f = cfg.fertility_ar;
+    size_t len = static_cast<size_t>(std::round(static_cast<float>(cfg.base_len) * f));
+    return std::max<size_t>(1, len);
+}
+
 } // namespace nexus

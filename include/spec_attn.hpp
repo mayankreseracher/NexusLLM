@@ -399,4 +399,18 @@ bool secure_spec_accept(
     const SecureSpecConfig& cfg
 );
 
+
+// Speculative Decoding and the Curse of Multilinguality (arXiv:2605.30580, manifest id 86, Bucket 3):
+// Language-adaptive draft length: token fertility (bytes per token) differs
+// by language, so the draft length is scaled by the language factor (Sec. 3).
+struct MultilingualSpecConfig {
+    bool enabled = false;              // Default-off
+    size_t base_len = 4;
+    float fertility_en = 1.0f;         // Tokens-per-line fertility factors
+    float fertility_zh = 0.6f;
+    float fertility_ar = 0.8f;
+};
+
+size_t multilingual_spec_length(const std::string& language, const MultilingualSpecConfig& cfg);
+
 } // namespace nexus

@@ -156,5 +156,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 76 | ELIAS: Efficient LLM Inference via Adaptive Speculative Decoding in the Collaborative Edge-Cloud Continuum | [2612.13901](https://arxiv.org/abs/2612.13901) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_elias_adaptive_spec.cpp` | full |
 | 78 | Speculative Decoding: Exploiting Speculative Execution for Accelerating Seq2seq Generation | [2203.16487](https://arxiv.org/abs/2203.16487) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_speculative_sampling.cpp` | full |
 | 85 | Secure Speculative Decoding for Large Language Models | [2610.08678](https://arxiv.org/abs/2610.08678) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_secure_spec_decoding.cpp` | full |
+| 86 | Speculative Decoding and the Curse of Multilinguality | [2605.30580](https://arxiv.org/abs/2605.30580) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_multilingual_spec.cpp` | full |
 
-manifest papers implemented: 152 / 200
+manifest papers implemented: 153 / 200
