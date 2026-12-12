@@ -1392,4 +1392,32 @@ std::vector<size_t> metakv_adaptive_compress(
     return out;
 }
 
+// ============================================================================
+// A^3: Attention-Aware Accurate KV Cache Fusion (arXiv:2511.17560, manifest id 10, Bucket 1):
+// Attention-weighted KV cache fusion (Sec. 3).
+// ============================================================================
+std::vector<float> a3_fuse_kv_pair(
+    const std::vector<float>& kv1,
+    const std::vector<float>& kv2,
+    float attn1,
+    float attn2,
+    const A3FusionConfig& cfg
+) {
+    if (!cfg.enabled || kv1.empty() || kv1.size() != kv2.size()) {
+        return {};
+    }
+    const float w1 = std::max(0.0f, attn1);
+    const float w2 = std::max(0.0f, attn2);
+    const float denom = w1 + w2;
+    std::vector<float> out(kv1.size(), 0.0f);
+    if (denom <= 1e-12f) {
+        for (size_t i = 0; i < kv1.size(); ++i) out[i] = 0.5f * (kv1[i] + kv2[i]);
+    } else {
+        for (size_t i = 0; i < kv1.size(); ++i) {
+            out[i] = (w1 * kv1[i] + w2 * kv2[i]) / denom;
+        }
+    }
+    return out;
+}
+
 } // namespace nexus

@@ -64,5 +64,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 21 | GPU-Accelerated INT8 Quantization for KV Cache Compression in Large Language Models | [2601.04719](https://arxiv.org/abs/2601.04719) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_int8_kv.cpp` | full |
 | 44 | MetaKV: Adaptive KV Cache Compression for Constrained LLM Inference | [2609.07966](https://arxiv.org/abs/2609.07966) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_metakv_compression.cpp` | full |
 | 139 | NetKV: Network-Aware Decode Instance Selection for Disaggregated LLM Inference | [2606.03910](https://arxiv.org/abs/2606.03910) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_netkv_selector.py` | full |
+| 10 | $A^3$: Attention-Aware Accurate KV Cache Fusion for Fast Large Language Model Serving | [2511.17560](https://arxiv.org/abs/2511.17560) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_a3_kv_fusion.cpp` | full |
 
-manifest papers implemented: 60 / 200
+manifest papers implemented: 61 / 200

@@ -775,4 +775,18 @@ std::vector<size_t> metakv_adaptive_compress(
     const MetaKVConfig& cfg
 );
 
+// A^3: Attention-Aware Accurate KV Cache Fusion (arXiv:2511.17560, manifest id 10, Bucket 1):
+// Attention-weighted KV cache fusion (Sec. 3).
+struct A3FusionConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> a3_fuse_kv_pair(
+    const std::vector<float>& kv1,
+    const std::vector<float>& kv2,
+    float attn1,
+    float attn2,
+    const A3FusionConfig& cfg
+);
+
 } // namespace nexus
