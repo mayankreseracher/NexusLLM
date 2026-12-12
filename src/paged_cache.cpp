@@ -1335,4 +1335,28 @@ std::vector<size_t> select_relevant_contexts(
     return out;
 }
 
+// ============================================================================
+// GPU-Accelerated INT8 Quantization for KV Cache (arXiv:2601.04719, manifest id 21, Bucket 1):
+// Per-token symmetric INT8 KV cache quantization & dequantization (Sec. 3).
+// ============================================================================
+std::vector<float> int8_kv_quantize_dequantize(
+    const std::vector<float>& kv_vec,
+    const Int8KVConfig& cfg
+) {
+    if (!cfg.enabled || kv_vec.empty()) {
+        return {};
+    }
+    float max_abs = 1e-8f;
+    for (float v : kv_vec) max_abs = std::max(max_abs, std::fabs(v));
+    const float scale = max_abs / 127.0f;
+
+    std::vector<float> out(kv_vec.size(), 0.0f);
+    for (size_t i = 0; i < kv_vec.size(); ++i) {
+        int q = static_cast<int>(std::round(kv_vec[i] / scale));
+        q = std::max(-127, std::min(127, q));
+        out[i] = static_cast<float>(q) * scale;
+    }
+    return out;
+}
+
 } // namespace nexus

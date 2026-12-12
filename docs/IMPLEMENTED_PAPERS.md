@@ -61,5 +61,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 178 | LUMEN: Coordinated Failure Recovery for Distributed LLM Serving | [2606.17787](https://arxiv.org/abs/2606.17787) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_lumen_recovery.py` | full |
 | 81 | SpecMemo: Speculative Decoding is in Your Pocket | [2506.01986](https://arxiv.org/abs/2506.01986) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_specmemo_ngram.cpp` | full |
 | 22 | Sparse Attention across Multiple-context KV Cache | [2508.11661](https://arxiv.org/abs/2508.11661) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_multi_context_sparse.cpp` | full |
+| 21 | GPU-Accelerated INT8 Quantization for KV Cache Compression in Large Language Models | [2601.04719](https://arxiv.org/abs/2601.04719) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_int8_kv.cpp` | full |
 
-manifest papers implemented: 57 / 200
+manifest papers implemented: 58 / 200

@@ -751,4 +751,15 @@ std::vector<size_t> select_relevant_contexts(
     const MultiContextSparseConfig& cfg
 );
 
+// GPU-Accelerated INT8 Quantization for KV Cache (arXiv:2601.04719, manifest id 21, Bucket 1):
+// Per-token symmetric INT8 KV cache quantization & dequantization (Sec. 3).
+struct Int8KVConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> int8_kv_quantize_dequantize(
+    const std::vector<float>& kv_vec,
+    const Int8KVConfig& cfg
+);
+
 } // namespace nexus
