@@ -224,4 +224,19 @@ std::vector<float> differential_mamba_apply(
     const DifferentialMambaConfig& cfg
 );
 
+
+// SF-Mamba: Rethinking SSM for Vision (arXiv:2603.16423, manifest id 151, Bucket 6):
+// Single-direction scan selection: compute forward and backward adjacent
+// energy; choose REVERSE only when backward energy exceeds forward by the
+// margin, else FORWARD (Sec. 3).
+struct SfMambaConfig {
+    bool enabled = false;  // Default-off
+    float margin = 0.1f;   // Relative margin to switch direction
+};
+
+std::string sf_mamba_select_direction(
+    const std::vector<float>& x,
+    const SfMambaConfig& cfg
+);
+
 } // namespace nexus
