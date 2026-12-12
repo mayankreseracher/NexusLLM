@@ -414,3 +414,39 @@ class LumenRecoveryCoordinator:
                 "action": action,
             })
         return plan
+
+
+# ============================================================================
+# ScaleLLM (arXiv:2408.00008, manifest id 166, Bucket 7):
+# Token-budgeted continuous batching with decode-first admission (Sec. 3).
+# ============================================================================
+class ScaleLLMConfig:
+    def __init__(self, enabled: bool = False, max_batch_tokens: int = 2048):
+        self.enabled = enabled
+        self.max_batch_tokens = max_batch_tokens
+
+
+class ScaleLLMBudgetRouter:
+    def __init__(self, cfg: ScaleLLMConfig | None = None):
+        self.cfg = cfg or ScaleLLMConfig()
+
+    def admit_batch(
+        self,
+        decode_requests: List[Dict[str, Any]],
+        prefill_requests: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]] | None:
+        if not self.cfg.enabled:
+            return None
+        admitted = []
+        used = 0
+        for r in decode_requests:
+            t = int(r.get("tokens", 1))
+            if used + t <= self.cfg.max_batch_tokens:
+                admitted.append(r)
+                used += t
+        for r in prefill_requests:
+            t = int(r.get("tokens", 1))
+            if used + t <= self.cfg.max_batch_tokens:
+                admitted.append(r)
+                used += t
+        return admitted
