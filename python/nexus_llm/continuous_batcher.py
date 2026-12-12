@@ -600,3 +600,24 @@ class ExaServeScheduler:
             loads[g] += job_sizes[idx]
         return groups
 
+
+
+class TropicalConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class TropicalSloRouter:
+    """SLO-aware routing (Tropical): among workers that can meet the
+    deadline, pick the latest-freeing feasible worker (best fit) (Sec. 3)."""
+    def __init__(self, cfg: TropicalConfig | None = None):
+        self.cfg = cfg or TropicalConfig()
+
+    def select_worker(self, worker_free_times: List[float], est_duration_s: float, deadline_s: float) -> int | None:
+        if not self.cfg.enabled:
+            return None
+        feasible = [i for i, f in enumerate(worker_free_times) if f + est_duration_s <= deadline_s]
+        if not feasible:
+            return None
+        return max(feasible, key=lambda i: (worker_free_times[i], -i))
+

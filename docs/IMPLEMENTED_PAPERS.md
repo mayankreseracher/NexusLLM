@@ -132,5 +132,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 159 | Thought Graph Traversal for Test-time Scaling in Chest X-ray VLLMs | [2506.11989](https://arxiv.org/abs/2506.11989) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_thought_graph_traversal.py` | full |
 | 160 | Kalypso: Relational LLM Serving | [2607.23815](https://arxiv.org/abs/2607.23815) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_kalypso_relational.py` | full |
 | 162 | ExaServe: Large-Scale LLM Serving on Exascale HPC Systems | [2609.10812](https://arxiv.org/abs/2609.10812) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_exaserve_scheduler.py` | full |
+| 163 | Tropical: Enhancing SLO Attainment in Disaggregated LLM Serving via SLO-Aware Multiplexing | [2606.16264](https://arxiv.org/abs/2606.16264) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_tropical_slo_routing.py` | full |
 
-manifest papers implemented: 128 / 200
+manifest papers implemented: 129 / 200
