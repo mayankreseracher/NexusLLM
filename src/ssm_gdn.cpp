@@ -311,4 +311,18 @@ std::vector<float> pointcloud_neighbor_mix(
     return out;
 }
 
+
+// ============================================================================
+// MambaCSP Hybrid Channel Gate (arXiv:2604.21957, id 145, Bucket 6)
+// ============================================================================
+std::vector<bool> hybrid_channel_gate(
+    const std::vector<float>& gate_scores,
+    const MambaCspConfig& cfg
+) {
+    std::vector<bool> out(gate_scores.size(), false);
+    if (!cfg.enabled) return out;
+    for (size_t i = 0; i < gate_scores.size(); ++i) out[i] = gate_scores[i] >= cfg.gate_threshold;
+    return out;
+}
+
 } // namespace nexus

@@ -134,4 +134,19 @@ std::vector<float> pointcloud_neighbor_mix(
     const PointCloudMixConfig& cfg
 );
 
+
+// MambaCSP: Hybrid-Attention SSM for Channel State Prediction
+// (arXiv:2604.21957, manifest id 145, Bucket 6):
+// Per-channel hybrid gate: channels whose gate score clears the threshold
+// take the SSM path, the rest take the attention path (Sec. 3).
+struct MambaCspConfig {
+    bool enabled = false;  // Default-off
+    float gate_threshold = 0.5f;
+};
+
+std::vector<bool> hybrid_channel_gate(
+    const std::vector<float>& gate_scores,
+    const MambaCspConfig& cfg
+);
+
 } // namespace nexus

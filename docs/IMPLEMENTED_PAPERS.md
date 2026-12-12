@@ -178,5 +178,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 142 | MambaMIM: Pre-training Mamba with State Space Token Interpolation and its Application to Medical Image Segmentation | [2408.08070](https://arxiv.org/abs/2408.08070) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambamim_interpolation.cpp` | full |
 | 143 | Fine-Tuning Without Forgetting In-Context Learning: A Theoretical Analysis of Linear Attention Models | [2602.23197](https://arxiv.org/abs/2602.23197) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_linear_attention_forgetting.cpp` | full |
 | 144 | RWKV-PCSSC: Exploring RWKV Model for Point Cloud Semantic Scene Completion | [2511.09878](https://arxiv.org/abs/2511.09878) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_rwkv_pointcloud_mix.cpp` | full |
+| 145 | MambaCSP: Hybrid-Attention State Space Models for Hardware-Efficient Channel State Prediction | [2604.21957](https://arxiv.org/abs/2604.21957) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambacsp_channel_gate.cpp` | full |
 
-manifest papers implemented: 174 / 200
+manifest papers implemented: 175 / 200
