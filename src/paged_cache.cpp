@@ -1197,4 +1197,42 @@ size_t MellKVBalancer::used_blocks(size_t gpu_idx) const {
     return (gpu_idx < used_.size()) ? used_[gpu_idx] : 0;
 }
 
+// ============================================================================
+// MEDA (arXiv:2502.17599, manifest id 41, Bucket 1):
+// Dynamic KV cache allocation proportional to layer attention entropy (Sec. 3).
+// ============================================================================
+std::vector<size_t> meda_allocate_layer_budgets(
+    const std::vector<float>& layer_entropies,
+    const MEDAConfig& cfg
+) {
+    const size_t L = layer_entropies.size();
+    if (!cfg.enabled || L == 0 || cfg.total_budget < L * cfg.min_layer_budget) {
+        return {};
+    }
+    std::vector<size_t> budgets(L, cfg.min_layer_budget);
+    const size_t remaining = cfg.total_budget - L * cfg.min_layer_budget;
+
+    double sum_ent = 0.0;
+    for (float e : layer_entropies) sum_ent += std::max(0.0f, e);
+    if (sum_ent <= 1e-12) {
+        for (size_t i = 0; i < remaining; ++i) budgets[i % L]++;
+        return budgets;
+    }
+
+    size_t allocated = 0;
+    for (size_t l = 0; l < L; ++l) {
+        size_t extra = static_cast<size_t>(std::floor(
+            static_cast<double>(remaining) * (std::max(0.0f, layer_entropies[l]) / sum_ent)));
+        budgets[l] += extra;
+        allocated += extra;
+    }
+    // Distribute any rounding remainder to highest-entropy layer
+    size_t best_l = 0;
+    for (size_t l = 1; l < L; ++l) {
+        if (layer_entropies[l] > layer_entropies[best_l]) best_l = l;
+    }
+    budgets[best_l] += (remaining - allocated);
+    return budgets;
+}
+
 } // namespace nexus

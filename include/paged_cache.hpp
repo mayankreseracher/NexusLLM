@@ -702,4 +702,17 @@ private:
     std::vector<size_t> used_;
 };
 
+// MEDA (arXiv:2502.17599, manifest id 41, Bucket 1):
+// Dynamic KV cache allocation proportional to layer attention entropy (Sec. 3).
+struct MEDAConfig {
+    bool enabled = false;        // Default-off
+    size_t total_budget = 64;    // Total KV budget across layers
+    size_t min_layer_budget = 2; // Minimum floor per layer
+};
+
+std::vector<size_t> meda_allocate_layer_budgets(
+    const std::vector<float>& layer_entropies,
+    const MEDAConfig& cfg
+);
+
 } // namespace nexus
