@@ -878,6 +878,84 @@ public:
         }
         return true;
     }
+
+    // INT-FlashAttention (arXiv:2409.16997, manifest id 186, Bucket 8):
+    // Symmetric INT8 Q/K/V tiled online softmax decode (Sec. 3).
+    struct IntFlashAttentionConfig {
+        bool enabled = false;    // Default-off
+        size_t block_size = 16;  // KV tile size
+    };
+
+    static bool int_flash_attention_decode(
+        const float* q,
+        const float* k_cache,
+        const float* v_cache,
+        size_t seq_len,
+        size_t head_dim,
+        float scale,
+        float* out,
+        const IntFlashAttentionConfig& cfg
+    ) {
+        if (!cfg.enabled || !q || !k_cache || !v_cache || !out || seq_len == 0 || head_dim == 0) {
+            return false;
+        }
+        std::fill(out, out + head_dim, 0.0f);
+        float q_abs = 1e-8f;
+        for (size_t d = 0; d < head_dim; ++d) q_abs = std::max(q_abs, std::fabs(q[d]));
+        const float s_q = q_abs / 127.0f;
+        std::vector<int8_t> q_i8(head_dim);
+        for (size_t d = 0; d < head_dim; ++d) {
+            q_i8[d] = static_cast<int8_t>(std::max(-127, std::min(127, static_cast<int>(std::round(q[d] / s_q)))));
+        }
+
+        float m = -std::numeric_limits<float>::infinity();
+        float l = 0.0f;
+        for (size_t start = 0; start < seq_len; start += cfg.block_size) {
+            const size_t end = std::min(seq_len, start + cfg.block_size);
+            float k_abs = 1e-8f, v_abs = 1e-8f;
+            for (size_t t = start; t < end; ++t) {
+                for (size_t d = 0; d < head_dim; ++d) {
+                    k_abs = std::max(k_abs, std::fabs(k_cache[t * head_dim + d]));
+                    v_abs = std::max(v_abs, std::fabs(v_cache[t * head_dim + d]));
+                }
+            }
+            const float s_k = k_abs / 127.0f;
+            const float s_v = v_abs / 127.0f;
+
+            float block_max = -std::numeric_limits<float>::infinity();
+            std::vector<float> scores(end - start, 0.0f);
+            for (size_t t = start; t < end; ++t) {
+                int32_t dot_i = 0;
+                for (size_t d = 0; d < head_dim; ++d) {
+                    int k_i = std::max(-127, std::min(127, static_cast<int>(std::round(k_cache[t * head_dim + d] / s_k))));
+                    dot_i += static_cast<int32_t>(q_i8[d]) * k_i;
+                }
+                float s = static_cast<float>(dot_i) * s_q * s_k * scale;
+                scores[t - start] = s;
+                if (s > block_max) block_max = s;
+            }
+
+            const float m_new = std::max(m, block_max);
+            const float alpha = (m == -std::numeric_limits<float>::infinity()) ? 0.0f : std::exp(m - m_new);
+            l *= alpha;
+            for (size_t d = 0; d < head_dim; ++d) out[d] *= alpha;
+
+            for (size_t t = start; t < end; ++t) {
+                const float p = std::exp(scores[t - start] - m_new);
+                l += p;
+                for (size_t d = 0; d < head_dim; ++d) {
+                    int v_i = std::max(-127, std::min(127, static_cast<int>(std::round(v_cache[t * head_dim + d] / s_v))));
+                    out[d] += p * (static_cast<float>(v_i) * s_v);
+                }
+            }
+            m = m_new;
+        }
+        if (l > 0.0f) {
+            const float inv_l = 1.0f / l;
+            for (size_t d = 0; d < head_dim; ++d) out[d] *= inv_l;
+        }
+        return true;
+    }
 };
 
 } // namespace nexus
