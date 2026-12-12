@@ -1843,4 +1843,18 @@ int select_gateway_route(
     return best_idx;
 }
 
+
+// ============================================================================
+// Megatron Column-Parallel Partition (arXiv:1909.08053, id 184, Bucket 8)
+// ============================================================================
+std::vector<size_t> megatron_column_partition(size_t hidden, const MegatronPartitionConfig& cfg) {
+    if (!cfg.enabled) return {hidden};
+    const size_t tp = std::max<size_t>(1, cfg.tp_size);
+    std::vector<size_t> out;
+    const size_t base = hidden / tp;
+    const size_t rem = hidden % tp;
+    for (size_t i = 0; i < tp; ++i) out.push_back(base + (i < rem ? 1 : 0));
+    return out;
+}
+
 } // namespace nexus

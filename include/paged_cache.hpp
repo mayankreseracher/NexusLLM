@@ -987,4 +987,15 @@ int select_gateway_route(
     const UnifiedGatewayConfig& cfg
 );
 
+
+// Megatron-LM: Model Parallelism (arXiv:1909.08053, manifest id 184, Bucket 8):
+// Column-parallel weight partition: split a hidden dimension across tensor
+// parallel ranks as evenly as possible (Sec. 3).
+struct MegatronPartitionConfig {
+    bool enabled = false;  // Default-off
+    size_t tp_size = 2;
+};
+
+std::vector<size_t> megatron_column_partition(size_t hidden, const MegatronPartitionConfig& cfg);
+
 } // namespace nexus
