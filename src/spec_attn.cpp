@@ -419,4 +419,42 @@ bool CascadeSpeculativeRouter::accept_without_deferral(float draft_max_prob) con
     return draft_max_prob >= cfg_.deferral_threshold;
 }
 
+// ============================================================================
+// RASD: Retrieval-Augmented Speculative Decoding (arXiv:2503.03434, manifest id 82, Bucket 3):
+// Retrieval-augmented speculative drafting from matched context suffixes (Sec. 3).
+// ============================================================================
+RASDDrafter::RASDDrafter(const RASDConfig& cfg) : cfg_(cfg) {}
+
+std::vector<int32_t> RASDDrafter::draft_from_retrieval(
+    const std::vector<int32_t>& context_tokens,
+    const std::vector<int32_t>& retrieved_tokens
+) const {
+    if (!cfg_.enabled || cfg_.match_len == 0 ||
+        context_tokens.size() < cfg_.match_len ||
+        retrieved_tokens.size() <= cfg_.match_len) {
+        return {};
+    }
+    const size_t ctx_start = context_tokens.size() - cfg_.match_len;
+    for (size_t i = 0; i + cfg_.match_len < retrieved_tokens.size(); ++i) {
+        bool match = true;
+        for (size_t j = 0; j < cfg_.match_len; ++j) {
+            if (retrieved_tokens[i + j] != context_tokens[ctx_start + j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            std::vector<int32_t> draft;
+            const size_t avail = retrieved_tokens.size() - (i + cfg_.match_len);
+            const size_t n = std::min(cfg_.max_draft_len, avail);
+            draft.reserve(n);
+            for (size_t k = 0; k < n; ++k) {
+                draft.push_back(retrieved_tokens[i + cfg_.match_len + k]);
+            }
+            return draft;
+        }
+    }
+    return {};
+}
+
 } // namespace nexus

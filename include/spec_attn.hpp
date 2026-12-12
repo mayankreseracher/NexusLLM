@@ -224,4 +224,25 @@ private:
     CascadeSpeculativeConfig cfg_;
 };
 
+// RASD: Retrieval-Augmented Speculative Decoding (arXiv:2503.03434, manifest id 82, Bucket 3):
+// Retrieval-augmented speculative drafting from matched context suffixes (Sec. 3).
+struct RASDConfig {
+    bool enabled = false;     // Default-off
+    size_t match_len = 3;     // Suffix length to match in retrieved corpus
+    size_t max_draft_len = 5; // Maximum draft tokens to emit
+};
+
+class RASDDrafter {
+public:
+    explicit RASDDrafter(const RASDConfig& cfg = RASDConfig{});
+
+    std::vector<int32_t> draft_from_retrieval(
+        const std::vector<int32_t>& context_tokens,
+        const std::vector<int32_t>& retrieved_tokens
+    ) const;
+
+private:
+    RASDConfig cfg_;
+};
+
 } // namespace nexus

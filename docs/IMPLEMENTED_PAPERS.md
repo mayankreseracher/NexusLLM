@@ -44,5 +44,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 32 | WindowKV: Task-Adaptive Group-Wise KV Cache Window Selection for Efficient LLM Inference | [2503.17922](https://arxiv.org/abs/2503.17922) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_windowkv.cpp` | full |
 | 96 | ExpertFlow: Efficient Mixture-of-Experts Inference via Predictive Expert Caching and Token Scheduling | [2410.17954](https://arxiv.org/abs/2410.17954) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_expertflow_scheduler.cpp` | full |
 | 14 | KV Cache is 1 Bit Per Channel: Efficient Large Language Model Inference with Coupled Quantization | [2405.03917](https://arxiv.org/abs/2405.03917) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_coupled_quant.cpp` | full |
+| 82 | RASD: Retrieval-Augmented Speculative Decoding | [2503.03434](https://arxiv.org/abs/2503.03434) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_rasd_drafter.cpp` | full |
 
-manifest papers implemented: 40 / 200
+manifest papers implemented: 41 / 200
