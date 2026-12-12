@@ -698,3 +698,29 @@ class SustainabilityScorer:
             return None
         return min(range(len(configs)), key=lambda i: self.score(configs[i].get("energy_kwh", 0.0), configs[i].get("water_l", 0.0), configs[i].get("co2_kg", 0.0)))
 
+
+
+class CostEfficiencyConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class CostEfficiencyRanker:
+    """Cost-efficiency over heterogeneous GPUs: rank configurations by
+    dollars-per-million-tokens and pick the cheapest meeting demand (Sec. 3)."""
+    def __init__(self, cfg: CostEfficiencyConfig | None = None):
+        self.cfg = cfg or CostEfficiencyConfig()
+
+    def cost_per_million_tokens(self, tokens_per_s: float, hourly_cost_usd: float) -> float | None:
+        if not self.cfg.enabled or tokens_per_s <= 0:
+            return None
+        return hourly_cost_usd / (tokens_per_s * 3600.0) * 1e6
+
+    def select_gpu(self, gpus: List[Dict[str, float]], required_tok_per_s: float) -> int | None:
+        if not self.cfg.enabled:
+            return None
+        feasible = [i for i, g in enumerate(gpus) if g.get("tok_per_s", 0.0) >= required_tok_per_s]
+        if not feasible:
+            return None
+        return min(feasible, key=lambda i: self.cost_per_million_tokens(gpus[i]["tok_per_s"], gpus[i]["hourly_cost"]))
+

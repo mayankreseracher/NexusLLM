@@ -136,5 +136,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 164 | BurstGPT: A Real-world Workload Dataset to Optimize LLM Serving Systems | [2401.17644](https://arxiv.org/abs/2401.17644) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_burstgpt_characterization.py` | full |
 | 165 | Characterizing Software Aging in GPU-Based LLM Serving Systems | [2606.11916](https://arxiv.org/abs/2606.11916) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_software_aging.py` | full |
 | 167 | Beyond Energy: When Sustainability Dimensions Reshape LLM Serving Decisions | [2609.35569](https://arxiv.org/abs/2609.35569) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_sustainability_scoring.py` | full |
+| 168 | Demystifying Cost-Efficiency in LLM Serving over Heterogeneous GPUs | [2502.00722](https://arxiv.org/abs/2502.00722) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_cost_efficiency_gpus.py` | full |
 
-manifest papers implemented: 132 / 200
+manifest papers implemented: 133 / 200
