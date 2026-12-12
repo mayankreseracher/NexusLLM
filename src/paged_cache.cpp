@@ -1532,4 +1532,37 @@ std::vector<float> kvreviver_sketch_and_reconstruct(
     return recon;
 }
 
+// ============================================================================
+// VisCache (arXiv:2608.24063, manifest id 26, Bucket 1):
+// Modality-aware visual KV cache pruning preserving all text tokens (Sec. 3).
+// ============================================================================
+std::vector<size_t> viscache_prune_visual_tokens(
+    const std::vector<bool>& is_visual_token,
+    const std::vector<float>& attn_scores,
+    const VisCacheConfig& cfg
+) {
+    const size_t n = is_visual_token.size();
+    if (!cfg.enabled || n == 0 || attn_scores.size() != n) {
+        return {};
+    }
+    std::vector<size_t> kept;
+    std::vector<std::pair<float, size_t>> vis;
+    for (size_t i = 0; i < n; ++i) {
+        if (!is_visual_token[i]) {
+            kept.push_back(i);
+        } else {
+            vis.emplace_back(attn_scores[i], i);
+        }
+    }
+    if (!vis.empty()) {
+        size_t k_vis = static_cast<size_t>(std::max(1.0f, std::floor(static_cast<float>(vis.size()) * cfg.visual_keep_ratio)));
+        k_vis = std::min(k_vis, vis.size());
+        std::partial_sort(vis.begin(), vis.begin() + k_vis, vis.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < k_vis; ++i) kept.push_back(vis[i].second);
+    }
+    std::sort(kept.begin(), kept.end());
+    return kept;
+}
+
 } // namespace nexus

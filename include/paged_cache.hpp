@@ -828,4 +828,17 @@ std::vector<float> kvreviver_sketch_and_reconstruct(
     const KVReviverConfig& cfg
 );
 
+// VisCache (arXiv:2608.24063, manifest id 26, Bucket 1):
+// Modality-aware visual KV cache pruning preserving all text tokens (Sec. 3).
+struct VisCacheConfig {
+    bool enabled = false;           // Default-off
+    float visual_keep_ratio = 0.25f;// Fraction of visual tokens retained
+};
+
+std::vector<size_t> viscache_prune_visual_tokens(
+    const std::vector<bool>& is_visual_token,
+    const std::vector<float>& attn_scores,
+    const VisCacheConfig& cfg
+);
+
 } // namespace nexus
