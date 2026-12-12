@@ -475,3 +475,29 @@ class UncertaintyOffloader:
             return None
         return [u >= self.cfg.uncertainty_threshold for u in uncertainties]
 
+
+
+class ReliabilityGateConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class ReliabilityGateRouter:
+    """Training-free controllable-ratio offloading: offload exactly
+    round(ratio*N) least-reliable tokens, achieving the target ratio (Sec. 3)."""
+    def __init__(self, cfg: ReliabilityGateConfig | None = None):
+        self.cfg = cfg or ReliabilityGateConfig()
+
+    def offload_mask(self, reliabilities: List[float], target_offload_ratio: float) -> List[bool] | None:
+        if not self.cfg.enabled:
+            return None
+        n = len(reliabilities)
+        if n == 0:
+            return []
+        k = int(round(max(0.0, min(1.0, target_offload_ratio)) * n))
+        order = sorted(range(n), key=lambda i: (reliabilities[i], i))
+        mask = [False] * n
+        for i in order[:k]:
+            mask[i] = True
+        return mask
+
