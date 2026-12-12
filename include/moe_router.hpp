@@ -145,4 +145,19 @@ struct VisionMoeBalanceConfig {
 
 float vision_moe_load_entropy(const std::vector<float>& expert_loads, const VisionMoeBalanceConfig& cfg);
 
+
+// GEM: Graph-Enhanced Mixture-of-Experts (arXiv:2605.04449, manifest id 98, Bucket 4):
+// Graph smoothing of routing weights over the expert-similarity graph:
+// w' = (1-alpha) w + alpha * mean(neighbors) (Sec. 3).
+struct GemConfig {
+    bool enabled = false;  // Default-off
+    float alpha = 0.3f;
+};
+
+std::vector<float> gem_graph_smooth(
+    const std::vector<float>& weights,
+    const std::vector<std::vector<size_t>>& neighbors,
+    const GemConfig& cfg
+);
+
 } // namespace nexus

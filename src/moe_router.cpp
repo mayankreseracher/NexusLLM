@@ -396,4 +396,26 @@ float vision_moe_load_entropy(const std::vector<float>& expert_loads, const Visi
     return static_cast<float>(h / std::log(static_cast<double>(expert_loads.size())));
 }
 
+
+// ============================================================================
+// GEM Graph-Enhanced MoE (arXiv:2605.04449, id 98, Bucket 4)
+// ============================================================================
+std::vector<float> gem_graph_smooth(
+    const std::vector<float>& weights,
+    const std::vector<std::vector<size_t>>& neighbors,
+    const GemConfig& cfg
+) {
+    if (!cfg.enabled || weights.empty() || neighbors.size() != weights.size()) return weights;
+    std::vector<float> out = weights;
+    for (size_t i = 0; i < weights.size(); ++i) {
+        if (neighbors[i].empty()) continue;
+        double m = 0.0;
+        size_t cnt = 0;
+        for (size_t j : neighbors[i]) if (j < weights.size()) { m += weights[j]; ++cnt; }
+        if (cnt == 0) continue;
+        out[i] = (1.0f - cfg.alpha) * weights[i] + cfg.alpha * static_cast<float>(m / static_cast<double>(cnt));
+    }
+    return out;
+}
+
 } // namespace nexus
