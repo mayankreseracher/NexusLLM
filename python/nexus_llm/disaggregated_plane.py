@@ -288,6 +288,36 @@ class PDTrimPruner:
         ranked = sorted(range(len(token_importance)), key=lambda i: token_importance[i], reverse=True)
         return sorted(ranked[:k])
 
+
+# ============================================================================
+# DualScale (arXiv:2602.18755, manifest id 140, Bucket 5):
+# Phase-aware DVFS frequency scaling for prefill vs decode nodes (Sec. 3).
+# ============================================================================
+class DualScaleConfig:
+    def __init__(
+        self,
+        enabled: bool = False,
+        prefill_freq_mhz: int = 1410,
+        decode_freq_mhz: int = 900,
+    ):
+        self.enabled = enabled
+        self.prefill_freq_mhz = prefill_freq_mhz
+        self.decode_freq_mhz = decode_freq_mhz
+
+
+class DualScaleDVFSController:
+    def __init__(self, cfg: DualScaleConfig | None = None):
+        self.cfg = cfg or DualScaleConfig()
+
+    def target_freq_mhz(self, phase: str, slo_slack: float = 0.2) -> int | None:
+        if not self.cfg.enabled:
+            return None
+        if phase.upper() == "PREFILL":
+            return self.cfg.prefill_freq_mhz
+        if phase.upper() == "DECODE" and slo_slack > 0.0:
+            return self.cfg.decode_freq_mhz
+        return self.cfg.prefill_freq_mhz
+
     def get_disaggregation_metrics(self) -> Dict[str, Any]:
         return {
             "prefill_workers": self.num_prefill_workers,

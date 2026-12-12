@@ -77,5 +77,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 129 | Callo: Serving Cache-Miss Requests with Speculative Decoding on Invalidated KV under Prefill-Decode Disaggregation | [2611.18459](https://arxiv.org/abs/2611.18459) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_callo_router.py` | full |
 | 135 | ELDR: Expert-Locality-Aware Decode Routing for PD-Disaggregated MoE Serving | [2607.00466](https://arxiv.org/abs/2607.00466) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_eldr_router.py` | full |
 | 121 | PDTrim: Targeted Pruning for Prefill-Decode Disaggregation in Inference | [2509.04467](https://arxiv.org/abs/2509.04467) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_pdtrim_pruner.py` | full |
+| 140 | DualScale: Energy-Efficient Disaggregated LLM Serving via Phase-Aware Placement and DVFS | [2602.18755](https://arxiv.org/abs/2602.18755) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_dualscale_dvfs.py` | full |
 
-manifest papers implemented: 73 / 200
+manifest papers implemented: 74 / 200
