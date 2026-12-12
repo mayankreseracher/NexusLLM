@@ -433,4 +433,18 @@ struct LayerCondensedKVConfig {
 
 size_t map_lckv_layer(size_t layer_idx, const LayerCondensedKVConfig& cfg);
 
+// Model Tells You What to Discard / FastGen (arXiv:2310.01801, manifest id 35, Bucket 1):
+// Hybrid KV cache compression combining sink, recent window, and heavy-hitter tokens (Sec. 3).
+struct FastGenConfig {
+    bool enabled = false;        // Default-off
+    size_t special_budget = 4;   // Leading sink/special tokens
+    size_t recent_budget = 16;   // Trailing recent window tokens
+    size_t heavy_budget = 12;    // Top-K middle heavy-hitter tokens
+};
+
+std::vector<size_t> fastgen_select_indices(
+    const std::vector<float>& attn_scores,
+    const FastGenConfig& cfg
+);
+
 } // namespace nexus

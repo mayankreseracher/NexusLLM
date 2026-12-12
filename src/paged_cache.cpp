@@ -569,4 +569,43 @@ size_t map_lckv_layer(size_t layer_idx, const LayerCondensedKVConfig& cfg) {
     return anchor;
 }
 
+// ============================================================================
+// Model Tells You What to Discard / FastGen (arXiv:2310.01801, manifest id 35, Bucket 1):
+// Hybrid KV cache compression combining sink, recent window, and heavy-hitter tokens (Sec. 3).
+// ============================================================================
+std::vector<size_t> fastgen_select_indices(
+    const std::vector<float>& attn_scores,
+    const FastGenConfig& cfg
+) {
+    const size_t n = attn_scores.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    const size_t s_end = std::min(cfg.special_budget, n);
+    const size_t r_start = (n > cfg.recent_budget) ? (n - cfg.recent_budget) : 0;
+
+    std::vector<size_t> selected;
+    for (size_t i = 0; i < s_end; ++i) selected.push_back(i);
+
+    if (r_start > s_end && cfg.heavy_budget > 0) {
+        std::vector<std::pair<float, size_t>> mid;
+        mid.reserve(r_start - s_end);
+        for (size_t i = s_end; i < r_start; ++i) {
+            mid.emplace_back(attn_scores[i], i);
+        }
+        const size_t k = std::min(cfg.heavy_budget, mid.size());
+        std::partial_sort(mid.begin(), mid.begin() + k, mid.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<size_t> heavy_idx;
+        for (size_t i = 0; i < k; ++i) heavy_idx.push_back(mid[i].second);
+        std::sort(heavy_idx.begin(), heavy_idx.end());
+        for (size_t idx : heavy_idx) selected.push_back(idx);
+    }
+
+    for (size_t i = std::max(s_end, r_start); i < n; ++i) {
+        selected.push_back(i);
+    }
+    return selected;
+}
+
 } // namespace nexus
