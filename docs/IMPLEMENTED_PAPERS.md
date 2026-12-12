@@ -115,5 +115,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 115 | LOIP:Collaborative Lossless LLM Inference Serving with Offloading-based Pipeline Parallelism on Edge Devices | [2512.21835](https://arxiv.org/abs/2512.21835) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_loip_pipeline.py` | full |
 | 116 | Prorsa: Unleashing the Potential of Prefill-Decode Disaggregation in Agentic Reinforcement Learning | [2610.16592](https://arxiv.org/abs/2610.16592) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_prorsa_allocator.py` | full |
 | 117 | When Does Disaggregation Pay? Simulating Prefill--Decode--Attention--FFN Specialization for Agentic LLM Inference | [2608.03741](https://arxiv.org/abs/2608.03741) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_disaggregation_payoff.py` | full |
+| 118 | SPAD: Specialized Prefill and Decode Hardware for Disaggregated LLM Inference | [2510.08544](https://arxiv.org/abs/2510.08544) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_spad_provisioner.py` | full |
 
-manifest papers implemented: 111 / 200
+manifest papers implemented: 112 / 200

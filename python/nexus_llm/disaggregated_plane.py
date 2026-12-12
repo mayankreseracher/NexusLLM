@@ -573,3 +573,28 @@ class DisaggregationPayoffSimulator:
         return {"disaggregated_s": disagg, "colocated_s": colocated,
                 "gain_s": colocated - disagg, "pays_off": colocated > disagg}
 
+
+
+import math as _math_spad
+
+
+class SpadConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class SpadProvisioner:
+    """Specialized prefill/decode hardware provisioning: choose integer unit
+    counts meeting per-stage throughput demand (Sec. 3)."""
+    def __init__(self, cfg: SpadConfig | None = None):
+        self.cfg = cfg or SpadConfig()
+
+    def provision(self, prefill_demand: float, decode_demand: float,
+                  prefill_unit_tput: float, decode_unit_tput: float,
+                  max_units: int) -> Dict[str, int] | None:
+        if not self.cfg.enabled or prefill_unit_tput <= 0 or decode_unit_tput <= 0:
+            return None
+        np_ = int(_math_spad.ceil(prefill_demand / prefill_unit_tput)) if prefill_demand > 0 else 0
+        nd_ = int(_math_spad.ceil(decode_demand / decode_unit_tput)) if decode_demand > 0 else 0
+        return {"prefill_units": min(np_, max_units), "decode_units": min(nd_, max_units)}
+
