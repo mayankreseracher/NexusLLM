@@ -354,3 +354,29 @@ class TimelyLLMScheduler:
             requests,
             key=lambda r: float(r["deadline_ms"]) - float(r.get("est_exec_ms", 0.0)),
         )
+
+
+# ============================================================================
+# Token Latency Fairness (arXiv:2609.18112, manifest id 169, Bucket 7):
+# Multi-tenant performance isolation via least-served-first token scheduling (Sec. 3).
+# ============================================================================
+class FairnessConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class MultiTenantFairScheduler:
+    def __init__(self, cfg: FairnessConfig | None = None):
+        self.cfg = cfg or FairnessConfig()
+        self.tenant_tokens_served: Dict[str, int] = {}
+
+    def record_served(self, tenant_id: str, tokens: int) -> None:
+        self.tenant_tokens_served[tenant_id] = self.tenant_tokens_served.get(tenant_id, 0) + tokens
+
+    def schedule_fair(self, requests: List[Dict[str, Any]]) -> List[Dict[str, Any]] | None:
+        if not self.cfg.enabled:
+            return None
+        return sorted(
+            requests,
+            key=lambda r: self.tenant_tokens_served.get(str(r["tenant_id"]), 0),
+        )
