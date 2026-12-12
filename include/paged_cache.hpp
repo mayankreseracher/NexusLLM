@@ -490,4 +490,18 @@ std::vector<float> cachegen_delta_encode_decode(
     const CacheGenConfig& cfg
 );
 
+// Eigen Attention (arXiv:2408.05646, manifest id 42, Bucket 1):
+// Low-rank orthogonal basis projection for KV cache compression (Sec. 3).
+struct EigenAttentionConfig {
+    bool enabled = false;  // Default-off
+    size_t rank = 4;       // Low-rank subspace dimension r < head_dim
+};
+
+std::vector<float> eigen_attention_project(
+    const std::vector<float>& vec,
+    const std::vector<float>& basis_u,
+    size_t head_dim,
+    const EigenAttentionConfig& cfg
+);
+
 } // namespace nexus
