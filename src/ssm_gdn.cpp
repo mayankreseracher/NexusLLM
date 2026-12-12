@@ -211,4 +211,46 @@ void SsmLayer::forward_token(const float* x_post_norm, SsmLayerState& st, float*
         y_gated.data(), y_out, 2048, 4096);
 }
 
+// ============================================================================
+// Mamba (arXiv:2312.00752, manifest id 141, Bucket 6):
+// Selective State Space Model (S6) ZOH discretization & selective scan (Sec. 3.2, Alg. 2).
+// ============================================================================
+MambaS6Layer::MambaS6Layer(const MambaS6Config& cfg) : cfg_(cfg) {}
+
+void MambaS6Layer::selective_scan_step(
+    const float* x,
+    const float* delta_raw,
+    const float* A_log,
+    const float* B,
+    const float* C,
+    const float* D,
+    float* state,
+    float* y_out
+) const {
+    if (!cfg_.enabled || !x || !delta_raw || !A_log || !B || !C || !state || !y_out) {
+        return;
+    }
+    const size_t D_in = cfg_.d_inner;
+    const size_t N = cfg_.d_state;
+    for (size_t d = 0; d < D_in; ++d) {
+        // softplus(delta_raw[d]) = log(1 + exp(delta_raw[d]))
+        const float dr = delta_raw[d];
+        const float dt = (dr > 20.0f) ? dr : std::log1p(std::exp(dr));
+        const float x_d = x[d];
+        float y_acc = D ? (D[d] * x_d) : 0.0f;
+
+        float* h = state + d * N;
+        const float* A_row = A_log + d * N;
+        for (size_t n = 0; n < N; ++n) {
+            // A = -exp(A_log) < 0, A_bar = exp(dt * A), B_bar = dt * B[n]
+            const float A = -std::exp(A_row[n]);
+            const float A_bar = std::exp(dt * A);
+            const float B_bar = dt * B[n];
+            h[n] = A_bar * h[n] + B_bar * x_d;
+            y_acc += C[n] * h[n];
+        }
+        y_out[d] = y_acc;
+    }
+}
+
 } // namespace nexus

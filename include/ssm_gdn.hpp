@@ -60,4 +60,37 @@ private:
     SsmLayerWeights weights_;
 };
 
+// Mamba (arXiv:2312.00752, manifest id 141, Bucket 6):
+// Selective State Space Model (S6) ZOH discretization & selective scan (Sec. 3.2, Alg. 2).
+struct MambaS6Config {
+    bool enabled = false;   // Default-off
+    size_t d_inner = 64;    // Inner channel dimension
+    size_t d_state = 16;    // SSM state dimension N
+};
+
+class MambaS6Layer {
+public:
+    explicit MambaS6Layer(const MambaS6Config& cfg = MambaS6Config{});
+
+    // Single-step selective scan:
+    //   delta [d_inner] (pre-softplus), A_log [d_inner x d_state],
+    //   B [d_state], C [d_state], D [d_inner], x [d_inner],
+    //   state [d_inner x d_state] (updated in-place), y_out [d_inner].
+    void selective_scan_step(
+        const float* x,
+        const float* delta_raw,
+        const float* A_log,
+        const float* B,
+        const float* C,
+        const float* D,
+        float* state,
+        float* y_out
+    ) const;
+
+    const MambaS6Config& config() const { return cfg_; }
+
+private:
+    MambaS6Config cfg_;
+};
+
 } // namespace nexus
