@@ -255,4 +255,18 @@ int fscil_predict_prototype(
     const FscilConfig& cfg
 );
 
+
+// Mamba-Sea: Global-to-Local Sequence Augmentation (arXiv:2504.17515, manifest id 153, Bucket 6):
+// Multi-scale (global-to-local) mean pooling concatenated into one
+// augmented descriptor (Sec. 3).
+struct MambaSeaConfig {
+    bool enabled = false;  // Default-off
+    std::vector<size_t> windows = {4, 2};  // Window sizes, global first
+};
+
+std::vector<float> mambasea_multiscale_pool(
+    const std::vector<float>& x,
+    const MambaSeaConfig& cfg
+);
+
 } // namespace nexus

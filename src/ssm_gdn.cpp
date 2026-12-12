@@ -470,4 +470,26 @@ int fscil_predict_prototype(
     return best;
 }
 
+
+// ============================================================================
+// Mamba-Sea Multi-Scale Pooling (arXiv:2504.17515, id 153, Bucket 6)
+// ============================================================================
+std::vector<float> mambasea_multiscale_pool(
+    const std::vector<float>& x,
+    const MambaSeaConfig& cfg
+) {
+    if (!cfg.enabled) return x;
+    std::vector<float> out;
+    for (size_t w : cfg.windows) {
+        if (w == 0) continue;
+        for (size_t base = 0; base < x.size(); base += w) {
+            const size_t end = std::min(x.size(), base + w);
+            double m = 0.0;
+            for (size_t i = base; i < end; ++i) m += x[i];
+            out.push_back(static_cast<float>(m / static_cast<double>(end - base)));
+        }
+    }
+    return out;
+}
+
 } // namespace nexus
