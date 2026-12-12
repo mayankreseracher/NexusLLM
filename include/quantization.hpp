@@ -609,4 +609,24 @@ float realq_optimize_scale(
     const RealQConfig& cfg
 );
 
+
+// Systematic Characterization of LLM Quantization (arXiv:2508.16712, manifest id 56, Bucket 2):
+// Performance/energy/quality characterization: per-bitwidth reconstruction
+// error (MSE) and efficiency-penalized operating-point selection (Sec. 4).
+struct QuantCharConfig {
+    bool enabled = false;  // Default-off
+    std::vector<int> bits_list = {2, 3, 4, 8};
+    float bits_penalty = 0.0f;  // Weight on bitwidth in the selection score
+};
+
+std::vector<double> quant_characterization_errors(
+    const std::vector<float>& w,
+    const QuantCharConfig& cfg
+);
+
+int quant_characterization_select_bits(
+    const std::vector<float>& w,
+    const QuantCharConfig& cfg
+);
+
 } // namespace nexus

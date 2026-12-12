@@ -1756,4 +1756,47 @@ float realq_optimize_scale(
     return s;
 }
 
+
+// ============================================================================
+// Systematic Quantization Characterization (arXiv:2508.16712, id 56, Bucket 2)
+// ============================================================================
+std::vector<double> quant_characterization_errors(
+    const std::vector<float>& w,
+    const QuantCharConfig& cfg
+) {
+    if (!cfg.enabled || w.empty()) return {};
+    std::vector<double> errors;
+    float max_abs = 0.0f;
+    for (float v : w) max_abs = std::max(max_abs, std::fabs(v));
+    for (int bits : cfg.bits_list) {
+        const int qmax = (1 << (std::max(1, bits - 1))) - 1;
+        const float scale = (qmax > 0) ? max_abs / static_cast<float>(qmax) : max_abs;
+        double err = 0.0;
+        for (float v : w) {
+            float q = (scale > 0.0f) ? std::round(v / scale) : 0.0f;
+            q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+            const double d = static_cast<double>(q * scale - v);
+            err += d * d;
+        }
+        errors.push_back(err / static_cast<double>(w.size()));
+    }
+    return errors;
+}
+
+int quant_characterization_select_bits(
+    const std::vector<float>& w,
+    const QuantCharConfig& cfg
+) {
+    if (!cfg.enabled) return 0;
+    const auto errors = quant_characterization_errors(w, cfg);
+    if (errors.empty()) return 0;
+    int best = 0;
+    double best_score = 0.0;
+    for (size_t i = 0; i < errors.size(); ++i) {
+        const double score = errors[i] * (1.0 + static_cast<double>(cfg.bits_penalty) * cfg.bits_list[i]);
+        if (i == 0 || score < best_score) { best_score = score; best = static_cast<int>(i); }
+    }
+    return cfg.bits_list[best];
+}
+
 } // namespace nexus
