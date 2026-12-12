@@ -1991,4 +1991,19 @@ std::vector<float> representation_shift(
     return out;
 }
 
+
+// ============================================================================
+// Fused Exp2-Multiply (arXiv:2505.14314, id 191, Bucket 8)
+// ============================================================================
+float fused_exp2_approx(float x, const FusedExp2Config& cfg) {
+    if (!cfg.enabled) return std::exp2(x);
+    const float fl = std::floor(x);
+    const float frac = x - fl;
+    const double t = static_cast<double>(frac) * 0.6931471805599453;
+    double poly = 1.0 + t;
+    double term = t;
+    for (int i = 2; i <= 7; ++i) { term *= t / static_cast<double>(i); poly += term; }
+    return static_cast<float>(std::ldexp(poly, static_cast<int>(fl)));
+}
+
 } // namespace nexus

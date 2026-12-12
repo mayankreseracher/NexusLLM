@@ -1077,4 +1077,15 @@ std::vector<float> representation_shift(
     const RepresentationShiftConfig& cfg
 );
 
+
+// Low-Cost FlashAttention with Fused Exponential and Multiplication
+// (arXiv:2505.14314, manifest id 191, Bucket 8):
+// Fused exp2 approximation: integer part by bit shift, fractional part by
+// a short Taylor polynomial in (x - floor(x)) * ln2 (Sec. 3).
+struct FusedExp2Config {
+    bool enabled = false;  // Default-off
+};
+
+float fused_exp2_approx(float x, const FusedExp2Config& cfg);
+
 } // namespace nexus
