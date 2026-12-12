@@ -989,4 +989,29 @@ std::vector<size_t> windowkv_select_window(
     return out;
 }
 
+// ============================================================================
+// KV Cache is 1 Bit Per Channel / Coupled Quantization (arXiv:2405.03917, manifest id 14, Bucket 1):
+// 1-bit per channel coupled group quantization for KV cache (Sec. 3).
+// ============================================================================
+std::vector<float> coupled_quantize_1bit_dequant(
+    const std::vector<float>& kv_vec,
+    const CoupledQuantConfig& cfg
+) {
+    const size_t n = kv_vec.size();
+    if (!cfg.enabled || n == 0 || cfg.group_size == 0) {
+        return {};
+    }
+    std::vector<float> out(n, 0.0f);
+    for (size_t start = 0; start < n; start += cfg.group_size) {
+        const size_t end = std::min(n, start + cfg.group_size);
+        float sum_abs = 0.0f;
+        for (size_t i = start; i < end; ++i) sum_abs += std::fabs(kv_vec[i]);
+        const float scale = sum_abs / static_cast<float>(end - start);
+        for (size_t i = start; i < end; ++i) {
+            out[i] = (kv_vec[i] >= 0.0f) ? scale : -scale;
+        }
+    }
+    return out;
+}
+
 } // namespace nexus
