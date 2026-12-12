@@ -146,5 +146,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 56 | Systematic Characterization of LLM Quantization: A Performance, Energy, and Quality Perspective | [2508.16712](https://arxiv.org/abs/2508.16712) | 2 | `quantization.cpp` | `src/quantization.cpp` | `tests/test_quant_characterization.cpp` | full |
 | 59 | Exploiting LLM Quantization | [2405.18137](https://arxiv.org/abs/2405.18137) | 2 | `quantization.cpp` | `src/quantization.cpp` | `tests/test_exploit_quantization.cpp` | full |
 | 60 | Training-Free Progressive LLM Quantization via Gaussian-Motivated Residual-Sign Refinement | [2611.31089](https://arxiv.org/abs/2611.31089) | 2 | `quantization.cpp` | `src/quantization.cpp` | `tests/test_progressive_residual.cpp` | full |
+| 63 | SBVR: Summation of BitVector Representation for Efficient LLM Quantization | [2509.18172](https://arxiv.org/abs/2509.18172) | 2 | `quantization.cpp` | `src/quantization.cpp` | `tests/test_sbvr_bitplanes.cpp` | full |
 
-manifest papers implemented: 142 / 200
+manifest papers implemented: 143 / 200

@@ -661,4 +661,18 @@ std::vector<float> progressive_residual_sign_quantize(
     const ProgressiveResidualConfig& cfg
 );
 
+
+// SBVR: Summation of BitVector Representation (arXiv:2509.18172, manifest id 63, Bucket 2):
+// Represent quantized weights as a sum of bit-planes; reconstruction is the
+// weighted sum of the planes (Sec. 3).
+struct SbvrConfig {
+    bool enabled = false;  // Default-off
+    int bits = 8;
+};
+
+std::vector<std::vector<int>> sbvr_bitplanes(
+    const std::vector<float>& w,
+    const SbvrConfig& cfg
+);
+
 } // namespace nexus

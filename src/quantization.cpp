@@ -1851,4 +1851,30 @@ std::vector<float> progressive_residual_sign_quantize(
     return approx;
 }
 
+
+// ============================================================================
+// SBVR BitVector Representation (arXiv:2509.18172, id 63, Bucket 2)
+// ============================================================================
+std::vector<std::vector<int>> sbvr_bitplanes(
+    const std::vector<float>& w,
+    const SbvrConfig& cfg
+) {
+    if (!cfg.enabled || w.empty() || cfg.bits < 1 || cfg.bits > 30) return {};
+    float max_abs = 0.0f;
+    for (float v : w) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = (qmax > 0 && max_abs > 0.0f) ? max_abs / static_cast<float>(qmax) : 1.0f;
+    const int offset = 1 << (cfg.bits - 1);
+    std::vector<std::vector<int>> planes(
+        static_cast<size_t>(cfg.bits), std::vector<int>(w.size(), 0));
+    for (size_t i = 0; i < w.size(); ++i) {
+        int q = static_cast<int>(std::round(w[i] / scale));
+        q = std::max(-offset, std::min(qmax, q));
+        const int code = q + offset;
+        for (int b = 0; b < cfg.bits; ++b)
+            planes[static_cast<size_t>(b)][i] = (code >> b) & 1;
+    }
+    return planes;
+}
+
 } // namespace nexus
