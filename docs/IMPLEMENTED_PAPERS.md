@@ -50,5 +50,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 15 | Residual vector quantization for KV cache compression in large language model | [2410.15704](https://arxiv.org/abs/2410.15704) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_residual_vq.cpp` | full |
 | 33 | CSKV: Training-Efficient Channel Shrinking for KV Cache in Long-Context Scenarios | [2409.10593](https://arxiv.org/abs/2409.10593) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_cskv_shrinking.cpp` | full |
 | 161 | Conveyor: Efficient Tool-aware LLM Serving with Tool Partial Execution | [2406.00059](https://arxiv.org/abs/2406.00059) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_conveyor_scheduler.py` | full |
+| 28 | AhaKV: Adaptive Holistic Attention-Driven KV Cache Eviction for Efficient Inference of Large Language Models | [2506.03762](https://arxiv.org/abs/2506.03762) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_ahakv_eviction.cpp` | full |
 
-manifest papers implemented: 46 / 200
+manifest papers implemented: 47 / 200

@@ -1127,4 +1127,32 @@ std::vector<float> cskv_shrink_channels(
     return out;
 }
 
+// ============================================================================
+// AhaKV (arXiv:2506.03762, manifest id 28, Bucket 1):
+// Adaptive holistic attention-driven KV eviction with recency decay (Sec. 3).
+// ============================================================================
+std::vector<size_t> ahakv_select_retained(
+    const std::vector<float>& attn_scores,
+    const AhaKVConfig& cfg
+) {
+    const size_t n = attn_scores.size();
+    if (!cfg.enabled || n == 0 || cfg.budget == 0) {
+        return {};
+    }
+    std::vector<std::pair<double, size_t>> scored;
+    scored.reserve(n);
+    for (size_t t = 0; t < n; ++t) {
+        double weight = std::pow(static_cast<double>(cfg.recency_decay), static_cast<double>(n - 1 - t));
+        scored.emplace_back(static_cast<double>(attn_scores[t]) * weight, t);
+    }
+    const size_t k = std::min(cfg.budget, n);
+    std::partial_sort(scored.begin(), scored.begin() + k, scored.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> out;
+    out.reserve(k);
+    for (size_t i = 0; i < k; ++i) out.push_back(scored[i].second);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace nexus

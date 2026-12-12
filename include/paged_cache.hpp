@@ -664,4 +664,17 @@ std::vector<float> cskv_shrink_channels(
     const CSKVConfig& cfg
 );
 
+// AhaKV (arXiv:2506.03762, manifest id 28, Bucket 1):
+// Adaptive holistic attention-driven KV eviction with recency decay (Sec. 3).
+struct AhaKVConfig {
+    bool enabled = false;       // Default-off
+    size_t budget = 16;         // Retained token budget
+    float recency_decay = 0.9f; // Exponential recency decay factor
+};
+
+std::vector<size_t> ahakv_select_retained(
+    const std::vector<float>& attn_scores,
+    const AhaKVConfig& cfg
+);
+
 } // namespace nexus
