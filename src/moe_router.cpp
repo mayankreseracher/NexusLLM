@@ -447,4 +447,28 @@ std::vector<size_t> task_signature_topk(
     return idx;
 }
 
+
+// ============================================================================
+// Bayesian MoE Uncertainty (arXiv:2511.08968, id 100, Bucket 4)
+// ============================================================================
+float bayesian_moe_uncertainty(
+    const std::vector<std::vector<float>>& expert_predictions,
+    const BayesianMoeConfig& cfg
+) {
+    if (!cfg.enabled || expert_predictions.size() < 2) return -1.0f;
+    const size_t dim = expert_predictions[0].size();
+    if (dim == 0) return -1.0f;
+    for (const auto& p : expert_predictions) if (p.size() != dim) return -1.0f;
+    double total_var = 0.0;
+    for (size_t d = 0; d < dim; ++d) {
+        double mean = 0.0;
+        for (const auto& p : expert_predictions) mean += p[d];
+        mean /= static_cast<double>(expert_predictions.size());
+        double var = 0.0;
+        for (const auto& p : expert_predictions) { const double diff = p[d] - mean; var += diff * diff; }
+        total_var += var / static_cast<double>(expert_predictions.size());
+    }
+    return static_cast<float>(total_var / static_cast<double>(dim));
+}
+
 } // namespace nexus

@@ -176,4 +176,17 @@ std::vector<size_t> task_signature_topk(
     const TaskSignatureConfig& cfg
 );
 
+
+// Bayesian Mixture of Experts (arXiv:2511.08968, manifest id 100, Bucket 4):
+// Predictive uncertainty from expert disagreement: mean per-dimension
+// variance across expert predictions (Sec. 3).
+struct BayesianMoeConfig {
+    bool enabled = false;  // Default-off
+};
+
+float bayesian_moe_uncertainty(
+    const std::vector<std::vector<float>>& expert_predictions,
+    const BayesianMoeConfig& cfg
+);
+
 } // namespace nexus
