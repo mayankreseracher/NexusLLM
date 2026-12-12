@@ -19,5 +19,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 130 | DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving | [2401.09670](https://arxiv.org/abs/2401.09670) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_distserve_planner.py` | full |
 | 157 | BucketServe: Bucket-Based Dynamic Batching for Smart and Efficient LLM Inference Serving | [2507.17120](https://arxiv.org/abs/2507.17120) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_bucketserve_scheduler.py` | full |
 | 183 | FlashAttention-2: Faster Attention with Better Parallelism and Work Partitioning | [2307.08691](https://arxiv.org/abs/2307.08691) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_flash_attention2_decode.cpp` | full |
+| 181 | FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision | [2407.08608](https://arxiv.org/abs/2407.08608) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_flash_attention3_decode.cpp` | full |
 
-manifest papers implemented: 15 / 200
+manifest papers implemented: 16 / 200

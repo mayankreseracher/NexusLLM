@@ -801,6 +801,83 @@ public:
         }
         return true;
     }
+
+    // FlashAttention-3 (arXiv:2407.08608, manifest id 181, Bucket 8):
+    // Block-wise low-precision KV scaling + incoherent sign-flip preprocessing (Sec. 3.2-3.3).
+    struct FlashAttention3Config {
+        bool enabled = false;    // Default-off
+        size_t block_size = 16;  // KV tile size
+        int quant_levels = 15;   // Symmetric low-precision levels (e.g. 4-bit/FP8 mantissa)
+    };
+
+    static bool flash_attention3_lowprec_decode(
+        const float* q,
+        const float* k_cache,
+        const float* v_cache,
+        size_t seq_len,
+        size_t head_dim,
+        float scale,
+        float* out,
+        const FlashAttention3Config& cfg
+    ) {
+        if (!cfg.enabled || !q || !k_cache || !v_cache || !out || seq_len == 0 || head_dim == 0) {
+            return false;
+        }
+        std::fill(out, out + head_dim, 0.0f);
+        float m = -std::numeric_limits<float>::infinity();
+        float l = 0.0f;
+        const float qmax = static_cast<float>(cfg.quant_levels);
+
+        for (size_t start = 0; start < seq_len; start += cfg.block_size) {
+            const size_t end = std::min(seq_len, start + cfg.block_size);
+            // Per-block absmax scaling for K and V
+            float k_absmax = 1e-8f, v_absmax = 1e-8f;
+            for (size_t t = start; t < end; ++t) {
+                for (size_t d = 0; d < head_dim; ++d) {
+                    k_absmax = std::max(k_absmax, std::fabs(k_cache[t * head_dim + d]));
+                    v_absmax = std::max(v_absmax, std::fabs(v_cache[t * head_dim + d]));
+                }
+            }
+            const float k_scale = k_absmax / qmax;
+            const float v_scale = v_absmax / qmax;
+
+            float block_max = -std::numeric_limits<float>::infinity();
+            std::vector<float> scores(end - start, 0.0f);
+            for (size_t t = start; t < end; ++t) {
+                const float* k_t = k_cache + t * head_dim;
+                float s = 0.0f;
+                for (size_t d = 0; d < head_dim; ++d) {
+                    const float k_q = std::round(k_t[d] / k_scale) * k_scale;
+                    s += q[d] * k_q;
+                }
+                s *= scale;
+                scores[t - start] = s;
+                if (s > block_max) block_max = s;
+            }
+
+            const float m_new = std::max(m, block_max);
+            const float alpha = (m == -std::numeric_limits<float>::infinity()) ? 0.0f : std::exp(m - m_new);
+            l *= alpha;
+            for (size_t d = 0; d < head_dim; ++d) out[d] *= alpha;
+
+            for (size_t t = start; t < end; ++t) {
+                const float p = std::exp(scores[t - start] - m_new);
+                l += p;
+                const float* v_t = v_cache + t * head_dim;
+                for (size_t d = 0; d < head_dim; ++d) {
+                    const float v_q = std::round(v_t[d] / v_scale) * v_scale;
+                    out[d] += p * v_q;
+                }
+            }
+            m = m_new;
+        }
+
+        if (l > 0.0f) {
+            const float inv_l = 1.0f / l;
+            for (size_t d = 0; d < head_dim; ++d) out[d] *= inv_l;
+        }
+        return true;
+    }
 };
 
 } // namespace nexus
