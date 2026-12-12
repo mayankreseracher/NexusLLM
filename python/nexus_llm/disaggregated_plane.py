@@ -806,3 +806,30 @@ class PdDisaggregationPlanner:
         return {"stages": [("PREFILL", pre), ("KV_TRANSFER", transfer_s), ("DECODE", dec)],
                 "total_latency_s": pre + transfer_s + dec}
 
+
+
+class AttnFfnConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class AttentionFfnPlacer:
+    """Beyond prefill-decode disaggregation: dissect stages by operator type,
+    placing attention layers and FFN layers on their specialized nodes (Sec. 3)."""
+    def __init__(self, cfg: AttnFfnConfig | None = None):
+        self.cfg = cfg or AttnFfnConfig()
+
+    def plan(self, layer_kinds: List[str]) -> Dict[str, int] | None:
+        if not self.cfg.enabled:
+            return None
+        counts = {"ATTENTION_NODE": 0, "FFN_NODE": 0, "OTHER_NODE": 0}
+        for k in layer_kinds:
+            ku = k.upper()
+            if "ATTN" in ku or "ATTENTION" in ku:
+                counts["ATTENTION_NODE"] += 1
+            elif "FFN" in ku or "MLP" in ku:
+                counts["FFN_NODE"] += 1
+            else:
+                counts["OTHER_NODE"] += 1
+        return counts
+
