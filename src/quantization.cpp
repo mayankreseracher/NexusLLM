@@ -1484,4 +1484,49 @@ std::vector<float> QuantizationKernel::spectrum_align_quantize(
     return out;
 }
 
+// ============================================================================
+// BTC-LLM (arXiv:2506.12040, manifest id 62, Bucket 2):
+// Sub-1-bit LLM quantization via binary codebook matching (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::btc_sub1bit_quantize(
+    const std::vector<float>& w,
+    const std::vector<std::vector<float>>& binary_codebook,
+    const BtcLlmConfig& cfg
+) {
+    if (!cfg.enabled || w.empty() || binary_codebook.empty() || cfg.block_size == 0 ||
+        (w.size() % cfg.block_size) != 0) {
+        return {};
+    }
+    std::vector<float> out(w.size(), 0.0f);
+    for (size_t start = 0; start < w.size(); start += cfg.block_size) {
+        double best_err = std::numeric_limits<double>::infinity();
+        size_t best_c = 0;
+        float best_alpha = 1.0f;
+        for (size_t c = 0; c < binary_codebook.size(); ++c) {
+            const auto& pat = binary_codebook[c];
+            if (pat.size() != cfg.block_size) continue;
+            double dot = 0.0, pat2 = 0.0;
+            for (size_t j = 0; j < cfg.block_size; ++j) {
+                dot += w[start + j] * pat[j];
+                pat2 += pat[j] * pat[j];
+            }
+            float alpha = (pat2 > 1e-12) ? static_cast<float>(dot / pat2) : 0.0f;
+            double err = 0.0;
+            for (size_t j = 0; j < cfg.block_size; ++j) {
+                double d = w[start + j] - alpha * pat[j];
+                err += d * d;
+            }
+            if (err < best_err) {
+                best_err = err;
+                best_c = c;
+                best_alpha = alpha;
+            }
+        }
+        for (size_t j = 0; j < cfg.block_size; ++j) {
+            out[start + j] = best_alpha * binary_codebook[best_c][j];
+        }
+    }
+    return out;
+}
+
 } // namespace nexus

@@ -136,6 +136,13 @@ struct SpectrumQuantConfig {
     int bits = 4;          // Target bitwidth
 };
 
+// BTC-LLM (arXiv:2506.12040, manifest id 62, Bucket 2):
+// Sub-1-bit LLM quantization via binary codebook matching (Sec. 3).
+struct BtcLlmConfig {
+    bool enabled = false;    // Default-off
+    size_t block_size = 4;   // Block size for sub-1-bit codebook lookup
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -357,6 +364,14 @@ public:
         const std::vector<float>& x,
         const std::vector<float>& channel_scales,
         const SpectrumQuantConfig& cfg
+    );
+
+    // BTC-LLM (arXiv:2506.12040, manifest id 62, Bucket 2):
+    // Quantize weight blocks to nearest scaled binary codebook entry.
+    static std::vector<float> btc_sub1bit_quantize(
+        const std::vector<float>& w,
+        const std::vector<std::vector<float>>& binary_codebook,
+        const BtcLlmConfig& cfg
     );
 };
 
