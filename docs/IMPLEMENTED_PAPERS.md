@@ -59,5 +59,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 122 | Prefill-Decode Aggregation or Disaggregation? Unifying Both for Goodput-Optimized LLM Serving | [2508.01989](https://arxiv.org/abs/2508.01989) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_unified_pd_scheduler.py` | full |
 | 169 | Token Latency Fairness: Performance Isolation for Multi-Tenant LLM Serving | [2609.18112](https://arxiv.org/abs/2609.18112) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_fairness_scheduler.py` | full |
 | 178 | LUMEN: Coordinated Failure Recovery for Distributed LLM Serving | [2606.17787](https://arxiv.org/abs/2606.17787) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_lumen_recovery.py` | full |
+| 81 | SpecMemo: Speculative Decoding is in Your Pocket | [2506.01986](https://arxiv.org/abs/2506.01986) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_specmemo_ngram.cpp` | full |
 
-manifest papers implemented: 55 / 200
+manifest papers implemented: 56 / 200

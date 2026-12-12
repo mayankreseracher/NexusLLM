@@ -457,4 +457,46 @@ std::vector<int32_t> RASDDrafter::draft_from_retrieval(
     return {};
 }
 
+// ============================================================================
+// SpecMemo (arXiv:2506.01986, manifest id 81, Bucket 3):
+// Lightweight n-gram suffix-memoization speculative drafter (Sec. 3).
+// ============================================================================
+SpecMemoNgramCache::SpecMemoNgramCache(const SpecMemoConfig& cfg) : cfg_(cfg) {}
+
+uint64_t SpecMemoNgramCache::hash_ngram(const int32_t* ptr, size_t len) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < len; ++i) {
+        h ^= static_cast<uint64_t>(static_cast<uint32_t>(ptr[i]));
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+void SpecMemoNgramCache::observe_sequence(const std::vector<int32_t>& tokens) {
+    if (!cfg_.enabled || cfg_.ngram_order == 0 || tokens.size() <= cfg_.ngram_order) {
+        return;
+    }
+    for (size_t i = 0; i + cfg_.ngram_order < tokens.size(); ++i) {
+        uint64_t key = hash_ngram(tokens.data() + i, cfg_.ngram_order);
+        ngram_table_[key] = tokens[i + cfg_.ngram_order];
+    }
+}
+
+std::vector<int32_t> SpecMemoNgramCache::draft_next(const std::vector<int32_t>& context) const {
+    if (!cfg_.enabled || cfg_.ngram_order == 0 || context.size() < cfg_.ngram_order) {
+        return {};
+    }
+    std::vector<int32_t> window(context.end() - cfg_.ngram_order, context.end());
+    std::vector<int32_t> draft;
+    for (size_t step = 0; step < cfg_.max_draft_len; ++step) {
+        uint64_t key = hash_ngram(window.data(), cfg_.ngram_order);
+        auto it = ngram_table_.find(key);
+        if (it == ngram_table_.end()) break;
+        draft.push_back(it->second);
+        window.erase(window.begin());
+        window.push_back(it->second);
+    }
+    return draft;
+}
+
 } // namespace nexus

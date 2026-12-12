@@ -245,4 +245,25 @@ private:
     RASDConfig cfg_;
 };
 
+// SpecMemo (arXiv:2506.01986, manifest id 81, Bucket 3):
+// Lightweight n-gram suffix-memoization speculative drafter (Sec. 3).
+struct SpecMemoConfig {
+    bool enabled = false;      // Default-off
+    size_t ngram_order = 3;    // Prefix n-gram length
+    size_t max_draft_len = 4;  // Maximum draft tokens to emit
+};
+
+class SpecMemoNgramCache {
+public:
+    explicit SpecMemoNgramCache(const SpecMemoConfig& cfg = SpecMemoConfig{});
+
+    void observe_sequence(const std::vector<int32_t>& tokens);
+    std::vector<int32_t> draft_next(const std::vector<int32_t>& context) const;
+
+private:
+    SpecMemoConfig cfg_;
+    std::unordered_map<uint64_t, int32_t> ngram_table_;
+    static uint64_t hash_ngram(const int32_t* ptr, size_t len);
+};
+
 } // namespace nexus
