@@ -195,4 +195,19 @@ std::vector<float> mamba_in_mamba_context(
     const MimIstdConfig& cfg
 );
 
+
+// Vision Mamba: Bidirectional State Space for Visual Representation
+// (arXiv:2401.09417, manifest id 149, Bucket 6):
+// Bidirectional 2D scan order: row-major forward order followed by its
+// exact reverse (Sec. 3).
+struct VisionMambaConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<std::pair<size_t, size_t>> vision_mamba_scan_order(
+    size_t rows,
+    size_t cols,
+    const VisionMambaConfig& cfg
+);
+
 } // namespace nexus

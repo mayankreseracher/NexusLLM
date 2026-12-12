@@ -182,5 +182,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 146 | Audio Mamba: Bidirectional State Space Model for Audio Representation Learning | [2406.03344](https://arxiv.org/abs/2406.03344) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_audio_mamba_bidir.cpp` | full |
 | 147 | Bi-Mamba+: Bidirectional Mamba for Time Series Forecasting | [2404.15772](https://arxiv.org/abs/2404.15772) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_bimamba_plus.cpp` | full |
 | 148 | MiM-ISTD: Mamba-in-Mamba for Efficient Infrared Small Target Detection | [2403.02148](https://arxiv.org/abs/2403.02148) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mamba_in_mamba.cpp` | full |
+| 149 | Vision Mamba: Efficient Visual Representation Learning with Bidirectional State Space Model | [2401.09417](https://arxiv.org/abs/2401.09417) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_vision_mamba_order.cpp` | full |
 
-manifest papers implemented: 178 / 200
+manifest papers implemented: 179 / 200

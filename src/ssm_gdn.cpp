@@ -382,4 +382,21 @@ std::vector<float> mamba_in_mamba_context(
     return out;
 }
 
+
+// ============================================================================
+// Vision Mamba Scan Order (arXiv:2401.09417, id 149, Bucket 6)
+// ============================================================================
+std::vector<std::pair<size_t, size_t>> vision_mamba_scan_order(
+    size_t rows,
+    size_t cols,
+    const VisionMambaConfig& cfg
+) {
+    if (!cfg.enabled || rows == 0 || cols == 0) return {};
+    std::vector<std::pair<size_t, size_t>> out;
+    for (size_t r = 0; r < rows; ++r)
+        for (size_t c = 0; c < cols; ++c) out.emplace_back(r, c);
+    for (size_t i = rows * cols; i-- > 0;) out.push_back(out[i]);
+    return out;
+}
+
 } // namespace nexus
