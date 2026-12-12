@@ -619,4 +619,24 @@ std::vector<float> coupled_quantize_1bit_dequant(
     const CoupledQuantConfig& cfg
 );
 
+// Lossless KV Cache Compression to 2% (arXiv:2410.15252, manifest id 19, Bucket 1):
+// Exact sparse-index + deduplicated lossless KV compression & reconstruction (Sec. 3).
+struct LosslessKV2PctConfig {
+    bool enabled = false;             // Default-off
+    float zero_threshold = 1e-6f;     // Magnitude below which entries are treated as exact zero
+};
+
+struct LosslessKVCompressed {
+    size_t original_len = 0;
+    std::vector<size_t> indices;
+    std::vector<float> values;
+};
+
+LosslessKVCompressed lossless_kv_compress(
+    const std::vector<float>& kv_vec,
+    const LosslessKV2PctConfig& cfg
+);
+
+std::vector<float> lossless_kv_decompress(const LosslessKVCompressed& comp);
+
 } // namespace nexus

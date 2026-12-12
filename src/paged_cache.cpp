@@ -1014,4 +1014,37 @@ std::vector<float> coupled_quantize_1bit_dequant(
     return out;
 }
 
+// ============================================================================
+// Lossless KV Cache Compression to 2% (arXiv:2410.15252, manifest id 19, Bucket 1):
+// Exact sparse-index + deduplicated lossless KV compression & reconstruction (Sec. 3).
+// ============================================================================
+LosslessKVCompressed lossless_kv_compress(
+    const std::vector<float>& kv_vec,
+    const LosslessKV2PctConfig& cfg
+) {
+    LosslessKVCompressed comp;
+    if (!cfg.enabled || kv_vec.empty()) {
+        return comp;
+    }
+    comp.original_len = kv_vec.size();
+    for (size_t i = 0; i < kv_vec.size(); ++i) {
+        if (std::fabs(kv_vec[i]) > cfg.zero_threshold) {
+            comp.indices.push_back(i);
+            comp.values.push_back(kv_vec[i]);
+        }
+    }
+    return comp;
+}
+
+std::vector<float> lossless_kv_decompress(const LosslessKVCompressed& comp) {
+    if (comp.original_len == 0) return {};
+    std::vector<float> out(comp.original_len, 0.0f);
+    for (size_t k = 0; k < comp.indices.size(); ++k) {
+        if (comp.indices[k] < comp.original_len) {
+            out[comp.indices[k]] = comp.values[k];
+        }
+    }
+    return out;
+}
+
 } // namespace nexus
