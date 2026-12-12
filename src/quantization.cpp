@@ -1681,4 +1681,38 @@ bool greedy_hadamard_align(
     return true;
 }
 
+// ============================================================================
+// The Geometry of LLM Quantization: GPTQ as Babai's Nearest Plane Algorithm
+// (arXiv:2507.18553, manifest id 52, Bucket 2): back-substitution nearest-plane rounding.
+// ============================================================================
+std::vector<float> babai_nearest_plane_quantize(
+    const std::vector<float>& w,
+    const std::vector<float>& upper_tri_R,
+    const BabaiGPTQConfig& cfg
+) {
+    const size_t n = w.size();
+    if (!cfg.enabled || n == 0 || upper_tri_R.size() != n * n || cfg.bits < 2 || cfg.bits > 8) {
+        return {};
+    }
+    float max_abs = 1e-8f;
+    for (float v : w) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = max_abs / static_cast<float>(qmax);
+
+    std::vector<float> q(n, 0.0f);
+    for (size_t idx = n; idx-- > 0;) {
+        float diag = upper_tri_R[idx * n + idx];
+        if (std::fabs(diag) < 1e-8f) diag = (diag >= 0.0f ? 1e-8f : -1e-8f);
+        float corr = 0.0f;
+        for (size_t j = idx + 1; j < n; ++j) {
+            corr += (upper_tri_R[idx * n + j] / diag) * (q[j] - w[j]);
+        }
+        float target = w[idx] - corr;
+        float qi = std::round(target / scale);
+        qi = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), qi));
+        q[idx] = qi * scale;
+    }
+    return q;
+}
+
 } // namespace nexus

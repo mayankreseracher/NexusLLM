@@ -582,4 +582,17 @@ bool greedy_hadamard_align(
     const GreedyHadamardConfig& cfg
 );
 
+// The Geometry of LLM Quantization: GPTQ as Babai's Nearest Plane Algorithm
+// (arXiv:2507.18553, manifest id 52, Bucket 2): back-substitution nearest-plane rounding.
+struct BabaiGPTQConfig {
+    bool enabled = false;  // Default-off
+    int bits = 4;          // Symmetric bitwidth in [2, 8]
+};
+
+std::vector<float> babai_nearest_plane_quantize(
+    const std::vector<float>& w,
+    const std::vector<float>& upper_tri_R,
+    const BabaiGPTQConfig& cfg
+);
+
 } // namespace nexus
