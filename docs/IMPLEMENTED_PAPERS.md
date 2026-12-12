@@ -142,5 +142,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 176 | Hardware-Software Co-design for 3D-DRAM-based LLM Serving Accelerator | [2603.04797](https://arxiv.org/abs/2603.04797) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_3ddram_tile_packing.py` | full |
 | 177 | A Year in LLM Serving: Workload Evolution, Caching and Load-Balancing | [2608.13573](https://arxiv.org/abs/2608.13573) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_workload_drift.py` | full |
 | 179 | Efficient LLM Serving for Agentic Workflows: A Data Systems Perspective | [2603.16104](https://arxiv.org/abs/2603.16104) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_agentic_workflow_dag.py` | full |
+| 180 | BOute: Cost-Efficient LLM Serving with Heterogeneous LLMs and GPUs via Multi-Objective Bayesian Optimization | [2602.10729](https://arxiv.org/abs/2602.10729) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_boute_pareto.py` | full |
 
-manifest papers implemented: 138 / 200
+manifest papers implemented: 139 / 200

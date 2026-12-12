@@ -892,3 +892,32 @@ class AgenticWorkflowScheduler:
             return order  # cycle: return partial order
         return order
 
+
+
+class BouteConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class BouteParetoSelector:
+    """BOute multi-objective serving choice: compute the Pareto frontier over
+    (cost, latency) so dominated configurations are never deployed (Sec. 3)."""
+    def __init__(self, cfg: BouteConfig | None = None):
+        self.cfg = cfg or BouteConfig()
+
+    def pareto_frontier(self, configs: List[Dict[str, float]]) -> List[int] | None:
+        if not self.cfg.enabled:
+            return None
+        out = []
+        for i, c in enumerate(configs):
+            dominated = False
+            for j, o in enumerate(configs):
+                if i == j:
+                    continue
+                if o["cost"] <= c["cost"] and o["latency"] <= c["latency"] and (o["cost"] < c["cost"] or o["latency"] < c["latency"]):
+                    dominated = True
+                    break
+            if not dominated:
+                out.append(i)
+        return out
+
