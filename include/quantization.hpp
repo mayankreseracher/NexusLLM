@@ -629,4 +629,21 @@ int quant_characterization_select_bits(
     const QuantCharConfig& cfg
 );
 
+
+// Exploiting LLM Quantization (arXiv:2405.18137, manifest id 59, Bucket 2):
+// Exploit outlier channels: channels whose peak magnitude dominates the mean
+// peak receive extra bits, the rest keep the base bitwidth (Sec. 3).
+struct ExploitOutlierConfig {
+    bool enabled = false;  // Default-off
+    int base_bits = 4;
+    int extra_bits = 2;
+    float outlier_ratio = 2.0f;
+};
+
+std::vector<int> exploit_outlier_channel_bits(
+    const std::vector<float>& w,
+    size_t channels,
+    const ExploitOutlierConfig& cfg
+);
+
 } // namespace nexus

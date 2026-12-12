@@ -1799,4 +1799,30 @@ int quant_characterization_select_bits(
     return cfg.bits_list[best];
 }
 
+
+// ============================================================================
+// Exploiting LLM Quantization (arXiv:2405.18137, id 59, Bucket 2)
+// ============================================================================
+std::vector<int> exploit_outlier_channel_bits(
+    const std::vector<float>& w,
+    size_t channels,
+    const ExploitOutlierConfig& cfg
+) {
+    if (channels == 0 || w.empty() || w.size() % channels != 0) return {};
+    const size_t per = w.size() / channels;
+    std::vector<float> peak(channels, 0.0f);
+    for (size_t c = 0; c < channels; ++c)
+        for (size_t i = 0; i < per; ++i)
+            peak[c] = std::max(peak[c], std::fabs(w[c * per + i]));
+    std::vector<int> bits(channels, cfg.base_bits);
+    if (!cfg.enabled) return bits;
+    float mean_peak = 0.0f;
+    for (float p : peak) mean_peak += p;
+    mean_peak /= static_cast<float>(channels);
+    const float threshold = cfg.outlier_ratio * mean_peak;
+    for (size_t c = 0; c < channels; ++c)
+        if (peak[c] > threshold) bits[c] = cfg.base_bits + cfg.extra_bits;
+    return bits;
+}
+
 } // namespace nexus
