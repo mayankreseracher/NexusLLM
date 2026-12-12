@@ -98,6 +98,14 @@ struct KurTailConfig {
     float clip_ratio = 0.5f;          // Clipping factor applied when kurtosis > threshold
 };
 
+// ButterflyQuant (arXiv:2509.09679, manifest id 57, Bucket 2):
+// Orthogonal butterfly Givens-network transform + low-bit quantization (Sec. 3).
+struct ButterflyQuantConfig {
+    bool enabled = false;  // Default-off
+    int bits = 4;          // Target bitwidth
+    float angle = 0.785398f; // pi/4 butterfly mixing angle
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -276,6 +284,17 @@ public:
     static std::vector<float> kurtail_quantize(
         const std::vector<float>& x,
         const KurTailConfig& cfg = KurTailConfig{}
+    );
+
+    // ButterflyQuant (arXiv:2509.09679, manifest id 57, Bucket 2):
+    // Apply O(d log d) orthogonal butterfly transform and symmetric quantization.
+    static std::vector<float> butterfly_transform(
+        const std::vector<float>& x,
+        const ButterflyQuantConfig& cfg
+    );
+    static std::vector<float> butterfly_quantize(
+        const std::vector<float>& x,
+        const ButterflyQuantConfig& cfg
     );
 };
 

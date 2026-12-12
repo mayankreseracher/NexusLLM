@@ -1290,4 +1290,50 @@ std::vector<float> QuantizationKernel::kurtail_quantize(
     return out;
 }
 
+// ============================================================================
+// ButterflyQuant (arXiv:2509.09679, manifest id 57, Bucket 2):
+// Orthogonal butterfly Givens-network transform + low-bit quantization (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::butterfly_transform(
+    const std::vector<float>& x,
+    const ButterflyQuantConfig& cfg
+) {
+    const size_t n = x.size();
+    if (!cfg.enabled || n == 0 || (n & (n - 1)) != 0) {
+        return {};
+    }
+    std::vector<float> y = x;
+    const float c = std::cos(cfg.angle);
+    const float s = std::sin(cfg.angle);
+    for (size_t stride = 1; stride < n; stride <<= 1) {
+        for (size_t base = 0; base < n; base += (stride << 1)) {
+            for (size_t j = 0; j < stride; ++j) {
+                const float a = y[base + j];
+                const float b = y[base + j + stride];
+                y[base + j]          = c * a - s * b;
+                y[base + j + stride] = s * a + c * b;
+            }
+        }
+    }
+    return y;
+}
+
+std::vector<float> QuantizationKernel::butterfly_quantize(
+    const std::vector<float>& x,
+    const ButterflyQuantConfig& cfg
+) {
+    auto y = butterfly_transform(x, cfg);
+    if (y.empty()) return {};
+    float max_abs = 1e-8f;
+    for (float v : y) max_abs = std::max(max_abs, std::fabs(v));
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = max_abs / static_cast<float>(qmax);
+    for (float& v : y) {
+        float q = std::round(v / scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+        v = q * scale;
+    }
+    return y;
+}
+
 } // namespace nexus
