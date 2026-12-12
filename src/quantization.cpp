@@ -1567,4 +1567,39 @@ std::vector<int> QuantizationKernel::windquant_allocate_layer_bits(
     return bits;
 }
 
+// ============================================================================
+// FP4 Quantization (arXiv:2501.17116, manifest id 54, Bucket 2):
+// Block-scaled E2M1 FP4 quantization & dequantization (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::fp4_e2m1_quantize(
+    const std::vector<float>& x,
+    const FP4Config& cfg
+) {
+    if (!cfg.enabled || x.empty() || cfg.block_size == 0) {
+        return {};
+    }
+    static constexpr float kE2M1Grid[8] = {0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f};
+    std::vector<float> out(x.size(), 0.0f);
+    for (size_t start = 0; start < x.size(); start += cfg.block_size) {
+        const size_t end = std::min(x.size(), start + cfg.block_size);
+        float max_abs = 1e-8f;
+        for (size_t i = start; i < end; ++i) max_abs = std::max(max_abs, std::fabs(x[i]));
+        const float scale = max_abs / 6.0f;
+        for (size_t i = start; i < end; ++i) {
+            float v_norm = std::fabs(x[i]) / scale;
+            float best_g = kE2M1Grid[0];
+            float best_d = std::fabs(v_norm - best_g);
+            for (int g = 1; g < 8; ++g) {
+                float d = std::fabs(v_norm - kE2M1Grid[g]);
+                if (d < best_d) {
+                    best_d = d;
+                    best_g = kE2M1Grid[g];
+                }
+            }
+            out[i] = (x[i] >= 0.0f ? best_g : -best_g) * scale;
+        }
+    }
+    return out;
+}
+
 } // namespace nexus

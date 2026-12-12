@@ -150,6 +150,13 @@ struct WINDQuantConfig {
     float avg_bits = 4.0f;   // Global average bitwidth budget
 };
 
+// FP4 Quantization (arXiv:2501.17116, manifest id 54, Bucket 2):
+// Block-scaled E2M1 FP4 quantization & dequantization (Sec. 3).
+struct FP4Config {
+    bool enabled = false;    // Default-off
+    size_t block_size = 16;  // Block size for FP4 scaling
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -386,6 +393,13 @@ public:
     static std::vector<int> windquant_allocate_layer_bits(
         const std::vector<float>& layer_sensitivities,
         const WINDQuantConfig& cfg
+    );
+
+    // FP4 Quantization (arXiv:2501.17116, manifest id 54, Bucket 2):
+    // Block-scaled E2M1 FP4 quantization & dequantization.
+    static std::vector<float> fp4_e2m1_quantize(
+        const std::vector<float>& x,
+        const FP4Config& cfg
     );
 };
 
