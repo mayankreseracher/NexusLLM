@@ -550,4 +550,26 @@ int enterprise_select_expert(
     return best;
 }
 
+
+// ============================================================================
+// WDMoE Expert Placement (arXiv:2405.03131, id 105, Bucket 4)
+// ============================================================================
+std::vector<size_t> wdmoe_place_experts(
+    const std::vector<float>& latency_expert_node,
+    size_t num_nodes,
+    const WdmoePlaceConfig& cfg
+) {
+    if (!cfg.enabled || num_nodes == 0 || latency_expert_node.empty() ||
+        latency_expert_node.size() % num_nodes != 0) return {};
+    const size_t n_exp = latency_expert_node.size() / num_nodes;
+    std::vector<size_t> out;
+    for (size_t e = 0; e < n_exp; ++e) {
+        size_t best = 0;
+        for (size_t n = 1; n < num_nodes; ++n)
+            if (latency_expert_node[e * num_nodes + n] < latency_expert_node[e * num_nodes + best]) best = n;
+        out.push_back(best);
+    }
+    return out;
+}
+
 } // namespace nexus

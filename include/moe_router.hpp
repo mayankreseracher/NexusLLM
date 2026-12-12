@@ -249,4 +249,17 @@ int enterprise_select_expert(
     const EnterpriseExpertConfig& cfg
 );
 
+
+// WDMoE: Wireless Distributed MoE - expert placement (arXiv:2405.03131, manifest id 105, Bucket 4):
+// Place each expert on the node minimizing its access latency (Sec. 3).
+struct WdmoePlaceConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<size_t> wdmoe_place_experts(
+    const std::vector<float>& latency_expert_node,  // [num_experts x num_nodes]
+    size_t num_nodes,
+    const WdmoePlaceConfig& cfg
+);
+
 } // namespace nexus
