@@ -206,4 +206,22 @@ private:
     StagedSpeculativeConfig cfg_;
 };
 
+// Faster Cascades via Speculative Decoding (arXiv:2405.19261, manifest id 84, Bucket 3):
+// Speculative cascade deferral rule combining drafter confidence with target verification (Sec. 3).
+struct CascadeSpeculativeConfig {
+    bool enabled = false;             // Default-off
+    float deferral_threshold = 0.6f;  // Accept drafter if draft_prob >= threshold
+};
+
+class CascadeSpeculativeRouter {
+public:
+    explicit CascadeSpeculativeRouter(const CascadeSpeculativeConfig& cfg = CascadeSpeculativeConfig{});
+
+    // Returns true if drafter token is accepted directly (no target deferral needed).
+    bool accept_without_deferral(float draft_max_prob) const;
+
+private:
+    CascadeSpeculativeConfig cfg_;
+};
+
 } // namespace nexus

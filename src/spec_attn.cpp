@@ -406,4 +406,17 @@ std::vector<int32_t> StagedSpeculativePipeline::verify_hierarchy(
     return final_accepted;
 }
 
+// ============================================================================
+// Faster Cascades via Speculative Decoding (arXiv:2405.19261, manifest id 84, Bucket 3):
+// Speculative cascade deferral rule (Sec. 3).
+// ============================================================================
+CascadeSpeculativeRouter::CascadeSpeculativeRouter(const CascadeSpeculativeConfig& cfg) : cfg_(cfg) {}
+
+bool CascadeSpeculativeRouter::accept_without_deferral(float draft_max_prob) const {
+    if (!cfg_.enabled) {
+        return false;
+    }
+    return draft_max_prob >= cfg_.deferral_threshold;
+}
+
 } // namespace nexus
