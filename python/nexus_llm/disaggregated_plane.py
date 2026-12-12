@@ -552,3 +552,24 @@ class ProrsaAllocator:
         rollout = min(rollout, total_workers - 1)
         return {"rollout_workers": rollout, "train_workers": total_workers - rollout}
 
+
+
+class DisaggPayoffConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class DisaggregationPayoffSimulator:
+    """Simulate when disaggregation pays: compare colocated latency (with
+    interference penalty) against split latency plus KV transfer cost (Sec. 3)."""
+    def __init__(self, cfg: DisaggPayoffConfig | None = None):
+        self.cfg = cfg or DisaggPayoffConfig()
+
+    def evaluate(self, prefill_s: float, decode_s: float, transfer_s: float, colocated_penalty_s: float) -> Dict[str, Any] | None:
+        if not self.cfg.enabled:
+            return None
+        disagg = prefill_s + transfer_s + decode_s
+        colocated = prefill_s + decode_s + colocated_penalty_s
+        return {"disaggregated_s": disagg, "colocated_s": colocated,
+                "gain_s": colocated - disagg, "pays_off": colocated > disagg}
+

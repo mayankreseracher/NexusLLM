@@ -114,5 +114,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 114 | Routing Without Training: Controllable-Ratio LLM Offloading via Reliability Gating | [2607.20481](https://arxiv.org/abs/2607.20481) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_reliability_gate_routing.py` | full |
 | 115 | LOIP:Collaborative Lossless LLM Inference Serving with Offloading-based Pipeline Parallelism on Edge Devices | [2512.21835](https://arxiv.org/abs/2512.21835) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_loip_pipeline.py` | full |
 | 116 | Prorsa: Unleashing the Potential of Prefill-Decode Disaggregation in Agentic Reinforcement Learning | [2610.16592](https://arxiv.org/abs/2610.16592) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_prorsa_allocator.py` | full |
+| 117 | When Does Disaggregation Pay? Simulating Prefill--Decode--Attention--FFN Specialization for Agentic LLM Inference | [2608.03741](https://arxiv.org/abs/2608.03741) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_disaggregation_payoff.py` | full |
 
-manifest papers implemented: 110 / 200
+manifest papers implemented: 111 / 200
