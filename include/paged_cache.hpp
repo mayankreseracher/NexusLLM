@@ -867,4 +867,16 @@ size_t banaserve_compute_migration(
     const BanaServeConfig& cfg
 );
 
+// SmartGen (arXiv:2607.28150, manifest id 39, Bucket 1):
+// Selective KV cache transfer for disaggregated LLM inference (Sec. 3).
+struct SmartGenConfig {
+    bool enabled = false;        // Default-off
+    float transfer_ratio = 0.5f; // Fraction of critical blocks transferred
+};
+
+std::vector<size_t> smartgen_select_transfer_blocks(
+    const std::vector<float>& block_importance,
+    const SmartGenConfig& cfg
+);
+
 } // namespace nexus

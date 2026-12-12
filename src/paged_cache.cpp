@@ -1617,4 +1617,29 @@ size_t banaserve_compute_migration(
     return (*max_it - *min_it) / 2;
 }
 
+// ============================================================================
+// SmartGen (arXiv:2607.28150, manifest id 39, Bucket 1):
+// Selective KV cache transfer for disaggregated LLM inference (Sec. 3).
+// ============================================================================
+std::vector<size_t> smartgen_select_transfer_blocks(
+    const std::vector<float>& block_importance,
+    const SmartGenConfig& cfg
+) {
+    const size_t n = block_importance.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    const size_t k = std::min(n, std::max<size_t>(1, static_cast<size_t>(std::floor(static_cast<float>(n) * cfg.transfer_ratio))));
+    std::vector<std::pair<float, size_t>> ranked;
+    ranked.reserve(n);
+    for (size_t i = 0; i < n; ++i) ranked.emplace_back(block_importance[i], i);
+    std::partial_sort(ranked.begin(), ranked.begin() + k, ranked.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> out;
+    out.reserve(k);
+    for (size_t i = 0; i < k; ++i) out.push_back(ranked[i].second);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 } // namespace nexus

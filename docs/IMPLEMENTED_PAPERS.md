@@ -85,5 +85,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 25 | SGD-KV: Summarization Guided KV Cache Compression | [2609.03235](https://arxiv.org/abs/2609.03235) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_sgdkv.cpp` | full |
 | 128 | PrefillShare: A Shared Prefill Module for KV Reuse in Multi-LLM Disaggregated Serving | [2602.12029](https://arxiv.org/abs/2602.12029) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_prefillshare.py` | full |
 | 4 | BanaServe: Unified KV Cache and Dynamic Module Migration for Balancing Disaggregated LLM Serving in AI Infrastructure | [2510.13223](https://arxiv.org/abs/2510.13223) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_banaserve.cpp` | full |
+| 39 | SmartGen: Seamless Disaggregated LLM Inference with Selective KV Cache Transfer | [2607.28150](https://arxiv.org/abs/2607.28150) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_smartgen_transfer.cpp` | full |
 
-manifest papers implemented: 81 / 200
+manifest papers implemented: 82 / 200
