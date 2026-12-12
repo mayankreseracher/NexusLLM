@@ -473,4 +473,21 @@ std::vector<size_t> pyramidinfer_layer_select(
     const PyramidInferConfig& cfg
 );
 
+// CacheGen (arXiv:2310.07240, manifest id 6, Bucket 1):
+// Layer-wise adaptive bitwidth + temporal delta encoding for KV streaming (Sec. 3).
+struct CacheGenConfig {
+    bool enabled = false;      // Default-off
+    int shallow_bits = 8;      // Bitwidth for shallow layers (< num_layers / 2)
+    int deep_bits = 4;         // Bitwidth for deep layers
+    size_t num_layers = 32;    // Total layers
+    size_t anchor_step = 16;   // Anchor interval for delta encoding
+};
+
+std::vector<float> cachegen_delta_encode_decode(
+    size_t layer_idx,
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const CacheGenConfig& cfg
+);
+
 } // namespace nexus

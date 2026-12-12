@@ -695,4 +695,48 @@ std::vector<size_t> pyramidinfer_layer_select(
     return selected;
 }
 
+// ============================================================================
+// CacheGen (arXiv:2310.07240, manifest id 6, Bucket 1):
+// Layer-wise adaptive bitwidth + temporal delta encoding for KV streaming (Sec. 3).
+// ============================================================================
+std::vector<float> cachegen_delta_encode_decode(
+    size_t layer_idx,
+    const std::vector<float>& kv_seq,
+    size_t head_dim,
+    const CacheGenConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || kv_seq.empty() || (kv_seq.size() % head_dim) != 0) {
+        return {};
+    }
+    const size_t seq_len = kv_seq.size() / head_dim;
+    const int bits = (layer_idx < cfg.num_layers / 2) ? cfg.shallow_bits : cfg.deep_bits;
+    const int qmax = (1 << (bits - 1)) - 1;
+
+    std::vector<float> out(kv_seq.size(), 0.0f);
+    std::vector<float> anchor(head_dim, 0.0f);
+
+    for (size_t t = 0; t < seq_len; ++t) {
+        const float* cur = kv_seq.data() + t * head_dim;
+        if (t % cfg.anchor_step == 0) {
+            for (size_t d = 0; d < head_dim; ++d) {
+                anchor[d] = cur[d];
+                out[t * head_dim + d] = cur[d];
+            }
+        } else {
+            float max_delta = 1e-8f;
+            for (size_t d = 0; d < head_dim; ++d) {
+                max_delta = std::max(max_delta, std::fabs(cur[d] - anchor[d]));
+            }
+            const float scale = max_delta / static_cast<float>(qmax);
+            for (size_t d = 0; d < head_dim; ++d) {
+                float delta = cur[d] - anchor[d];
+                float q = std::round(delta / scale);
+                q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+                out[t * head_dim + d] = anchor[d] + q * scale;
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace nexus

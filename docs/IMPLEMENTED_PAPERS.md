@@ -32,5 +32,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 38 | PyramidInfer: Pyramid KV Cache Compression for High-throughput LLM Inference | [2405.12532](https://arxiv.org/abs/2405.12532) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_pyramidinfer.cpp` | full |
 | 95 | Not All Experts are Equal: Efficient Expert Pruning and Skipping for Mixture-of-Experts Large Language Models | [2402.14800](https://arxiv.org/abs/2402.14800) | 4 | `moe_router` | `include/moe_router.hpp`, `src/moe_router.cpp` | `tests/test_expert_skipping.cpp` | full |
 | 173 | Preble: Efficient Distributed Prompt Scheduling for LLM Serving | [2407.00023](https://arxiv.org/abs/2407.00023) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_preble_scheduler.py` | full |
+| 6 | CacheGen: KV Cache Compression and Streaming for Fast Large Language Model Serving | [2310.07240](https://arxiv.org/abs/2310.07240) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_cachegen_delta.cpp` | full |
 
-manifest papers implemented: 28 / 200
+manifest papers implemented: 29 / 200
