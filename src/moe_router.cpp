@@ -614,4 +614,21 @@ std::vector<float> factorllm_combine(
     return out;
 }
 
+
+// ============================================================================
+// SciDFM Domain-Conditioned Routing (arXiv:2409.18412, id 108, Bucket 4)
+// ============================================================================
+std::vector<bool> scidfm_domain_mask(size_t domain_id, size_t num_experts, const SciDfmConfig& cfg) {
+    std::vector<bool> out(num_experts, true);
+    if (!cfg.enabled) return out;
+    for (size_t e = 0; e < num_experts; ++e) {
+        const uint32_t h = static_cast<uint32_t>((e + 1) * 2654435761u + (domain_id + 1) * 40503u);
+        out[e] = ((h >> 16) % 2u) == 0u;
+    }
+    bool any = false;
+    for (bool v : out) any = any || v;
+    if (!any && num_experts > 0) out[0] = true;  // never route to the empty set
+    return out;
+}
+
 } // namespace nexus

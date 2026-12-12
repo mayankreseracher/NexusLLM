@@ -293,4 +293,15 @@ std::vector<float> factorllm_combine(
     const FactorLlmConfig& cfg
 );
 
+
+// SciDFM: MoE LLM for Science - domain-conditioned routing
+// (arXiv:2409.18412, manifest id 108, Bucket 4):
+// Deterministic domain expert-subset mask: each domain enables a sparse
+// pseudo-random subset of experts (Sec. 3).
+struct SciDfmConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<bool> scidfm_domain_mask(size_t domain_id, size_t num_experts, const SciDfmConfig& cfg);
+
 } // namespace nexus
