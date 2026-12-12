@@ -233,4 +233,20 @@ std::vector<bool> evomoe_active_mask(
     const EvomoeConfig& cfg
 );
 
+
+// Simple Enterprise LLM Architecture: retrieval expert selection
+// (arXiv:2407.06718, manifest id 104, Bucket 4):
+// Select the expert with the highest retrieval relevance; fall back to the
+// base expert when no retrieved expert clears the relevance threshold (Sec. 3).
+struct EnterpriseExpertConfig {
+    bool enabled = false;  // Default-off
+    float relevance_threshold = 0.5f;
+    int fallback_expert = 0;
+};
+
+int enterprise_select_expert(
+    const std::vector<float>& retrieval_relevance,
+    const EnterpriseExpertConfig& cfg
+);
+
 } // namespace nexus

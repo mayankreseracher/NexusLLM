@@ -534,4 +534,20 @@ std::vector<bool> evomoe_active_mask(
     return out;
 }
 
+
+// ============================================================================
+// Enterprise Retrieval Expert Selection (arXiv:2407.06718, id 104, Bucket 4)
+// ============================================================================
+int enterprise_select_expert(
+    const std::vector<float>& retrieval_relevance,
+    const EnterpriseExpertConfig& cfg
+) {
+    if (!cfg.enabled || retrieval_relevance.empty()) return -1;
+    int best = 0;
+    for (size_t i = 1; i < retrieval_relevance.size(); ++i)
+        if (retrieval_relevance[i] > retrieval_relevance[static_cast<size_t>(best)]) best = static_cast<int>(i);
+    if (retrieval_relevance[static_cast<size_t>(best)] < cfg.relevance_threshold) return cfg.fallback_expert;
+    return best;
+}
+
 } // namespace nexus
