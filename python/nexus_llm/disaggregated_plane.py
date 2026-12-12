@@ -784,3 +784,25 @@ class SplitDecodeEvaluator:
         cost = num_decode_tokens * transfer_s_per_token
         return {"total_saving_s": saving, "total_transfer_s": cost, "should_split": saving > cost}
 
+
+
+class PdSystemConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class PdDisaggregationPlanner:
+    """End-to-end disaggregated prefill/decoding plan: stage latencies for
+    prefill, KV transfer, and decode with the total request latency (Sec. 3)."""
+    def __init__(self, cfg: PdSystemConfig | None = None):
+        self.cfg = cfg or PdSystemConfig()
+
+    def plan(self, prompt_tokens: int, gen_tokens: int, prefill_tok_per_s: float,
+             decode_tok_per_s: float, transfer_s: float) -> Dict[str, Any] | None:
+        if not self.cfg.enabled or prefill_tok_per_s <= 0 or decode_tok_per_s <= 0:
+            return None
+        pre = prompt_tokens / prefill_tok_per_s
+        dec = gen_tokens / decode_tok_per_s
+        return {"stages": [("PREFILL", pre), ("KV_TRANSFER", transfer_s), ("DECODE", dec)],
+                "total_latency_s": pre + transfer_s + dec}
+

@@ -124,5 +124,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 131 | Not All Prefills Are Equal: PPD Disaggregation for Multi-turn LLM Serving | [2603.13358](https://arxiv.org/abs/2603.13358) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_ppd_turn_ordering.py` | full |
 | 132 | Cronus: Efficient LLM inference on Heterogeneous GPU Clusters via Partially Disaggregated Prefill | [2509.17357](https://arxiv.org/abs/2509.17357) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_cronus_partial_split.py` | full |
 | 133 | Should You Split Decode? Disaggregation Across Future Models and Accelerators | [2611.08299](https://arxiv.org/abs/2611.08299) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_split_decode_evaluator.py` | full |
+| 134 | Disaggregated Prefill and Decoding Inference System for Large Language Model Serving on Multi-Vendor GPUs | [2509.17542](https://arxiv.org/abs/2509.17542) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_disaggregated_prefill_system.py` | full |
 
-manifest papers implemented: 120 / 200
+manifest papers implemented: 121 / 200
