@@ -690,4 +690,18 @@ std::vector<float> activation_denoise(
     const ActivationDenoiseConfig& cfg
 );
 
+
+// Beyond Local Reconstruction: Geometry-Preserving Output Alignment for
+// Binary LLM Quantization (arXiv:2512.21651, manifest id 66, Bucket 2):
+// Binary weights alpha*sign(w) with alpha least-squares aligned to w so the
+// output direction (geometry) is preserved exactly (Sec. 3).
+struct GeometryPreservingConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> geometry_preserving_binary_quantize(
+    const std::vector<float>& w,
+    const GeometryPreservingConfig& cfg
+);
+
 } // namespace nexus

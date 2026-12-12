@@ -1895,4 +1895,21 @@ std::vector<float> activation_denoise(
     return out;
 }
 
+
+// ============================================================================
+// Geometry-Preserving Binary Alignment (arXiv:2512.21651, id 66, Bucket 2)
+// ============================================================================
+std::vector<float> geometry_preserving_binary_quantize(
+    const std::vector<float>& w,
+    const GeometryPreservingConfig& cfg
+) {
+    if (!cfg.enabled || w.empty()) return w;
+    double dot = 0.0;
+    for (float v : w) dot += (v < 0.0f ? -1.0 : 1.0) * static_cast<double>(v);
+    const float alpha = std::max(0.0f, static_cast<float>(dot / static_cast<double>(w.size())));
+    std::vector<float> out(w.size());
+    for (size_t i = 0; i < w.size(); ++i) out[i] = (w[i] < 0.0f ? -alpha : alpha);
+    return out;
+}
+
 } // namespace nexus
