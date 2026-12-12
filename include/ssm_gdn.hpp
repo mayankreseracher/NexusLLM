@@ -279,4 +279,18 @@ struct UshapeMambaConfig {
 
 std::vector<size_t> ushape_mamba_levels(size_t num_tokens, const UshapeMambaConfig& cfg);
 
+
+// DeepMine-Mamba: Mitigating Information Dilution (arXiv:2606.08781, manifest id 155, Bucket 6):
+// Dilution correction: a state accumulated over t tokens is rescaled by
+// 1/sqrt(t) so per-token signal magnitude does not wash out (Sec. 3).
+struct DeepMineConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> dilution_rescaled_state(
+    const std::vector<float>& accumulated_state,
+    size_t num_tokens,
+    const DeepMineConfig& cfg
+);
+
 } // namespace nexus

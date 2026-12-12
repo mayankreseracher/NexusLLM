@@ -188,5 +188,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 152 | Mamba-FSCIL: Dynamic Adaptation with Selective State Space Model for Few-Shot Class-Incremental Learning | [2407.06136](https://arxiv.org/abs/2407.06136) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambafscil_prototype.cpp` | full |
 | 153 | Mamba-Sea: A Mamba-based Framework with Global-to-Local Sequence Augmentation for Generalizable Medical Image Segmentation | [2504.17515](https://arxiv.org/abs/2504.17515) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_mambasea_multiscale.cpp` | full |
 | 154 | U-Shape Mamba: State Space Model for faster diffusion | [2504.13499](https://arxiv.org/abs/2504.13499) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_ushape_mamba_levels.cpp` | full |
+| 155 | DeepMine-Mamba: Mitigating Information Dilution in Mamba-Based State Space Models for Document Image Binarization | [2606.08781](https://arxiv.org/abs/2606.08781) | 6 | `ssm_gdn` | `src/ssm_gdn.cpp` | `tests/test_deepmine_dilution.cpp` | full |
 
-manifest papers implemented: 184 / 200
+manifest papers implemented: 185 / 200

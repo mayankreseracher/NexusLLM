@@ -508,4 +508,20 @@ std::vector<size_t> ushape_mamba_levels(size_t num_tokens, const UshapeMambaConf
     return out;
 }
 
+
+// ============================================================================
+// DeepMine-Mamba Dilution Rescaling (arXiv:2606.08781, id 155, Bucket 6)
+// ============================================================================
+std::vector<float> dilution_rescaled_state(
+    const std::vector<float>& accumulated_state,
+    size_t num_tokens,
+    const DeepMineConfig& cfg
+) {
+    if (!cfg.enabled || num_tokens == 0) return accumulated_state;
+    const float scale = 1.0f / std::sqrt(static_cast<float>(num_tokens));
+    std::vector<float> out(accumulated_state.size());
+    for (size_t i = 0; i < out.size(); ++i) out[i] = accumulated_state[i] * scale;
+    return out;
+}
+
 } // namespace nexus
