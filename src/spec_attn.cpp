@@ -261,4 +261,69 @@ std::vector<EagleTreeNode> EagleDraftHead::expand_draft_tree(
     return tree;
 }
 
+// ============================================================================
+// Fast Inference from Transformers via Speculative Decoding (arXiv:2211.17192, manifest id 72, Bucket 3):
+// Exact rejection sampling + residual distribution + bonus token sampling (Alg. 1, Sec. 2.2).
+// ============================================================================
+SpeculativeSampler::SpeculativeSampler(const SpeculativeSamplingConfig& cfg) : cfg_(cfg) {}
+
+SpeculativeSamplingResult SpeculativeSampler::verify_and_sample(
+    const std::vector<int32_t>& draft_tokens,
+    const std::vector<std::vector<float>>& draft_probs,
+    const std::vector<std::vector<float>>& target_probs,
+    const std::vector<float>& u_draws,
+    float sample_draw
+) const {
+    SpeculativeSamplingResult res;
+    if (!cfg_.enabled || draft_tokens.empty() ||
+        draft_probs.size() < draft_tokens.size() ||
+        target_probs.size() < draft_tokens.size() + 1 ||
+        u_draws.size() < draft_tokens.size()) {
+        return res;
+    }
+
+    auto sample_from_dist = [&](const std::vector<float>& dist) -> int32_t {
+        float cdf = 0.0f;
+        for (size_t v = 0; v < dist.size(); ++v) {
+            cdf += dist[v];
+            if (sample_draw < cdf) return static_cast<int32_t>(v);
+        }
+        return static_cast<int32_t>(dist.size() - 1);
+    };
+
+    const size_t gamma = std::min(cfg_.gamma, draft_tokens.size());
+    for (size_t i = 0; i < gamma; ++i) {
+        const int32_t tok = draft_tokens[i];
+        const float q_tok = draft_probs[i][tok];
+        const float p_tok = target_probs[i][tok];
+        const float accept_prob = (q_tok > 0.0f) ? std::min(1.0f, p_tok / q_tok) : 1.0f;
+
+        if (u_draws[i] < accept_prob) {
+            res.accepted_tokens.push_back(tok);
+            res.num_draft_accepted++;
+        } else {
+            // Sample from residual distribution norm(max(0, p_i - q_i))
+            const size_t V = target_probs[i].size();
+            std::vector<float> residual(V, 0.0f);
+            float sum_res = 0.0f;
+            for (size_t v = 0; v < V; ++v) {
+                float r = std::max(0.0f, target_probs[i][v] - draft_probs[i][v]);
+                residual[v] = r;
+                sum_res += r;
+            }
+            if (sum_res > 0.0f) {
+                for (float& r : residual) r /= sum_res;
+                res.accepted_tokens.push_back(sample_from_dist(residual));
+            } else {
+                res.accepted_tokens.push_back(sample_from_dist(target_probs[i]));
+            }
+            return res;
+        }
+    }
+
+    // All gamma draft tokens accepted -> sample bonus token from target_probs[gamma]
+    res.accepted_tokens.push_back(sample_from_dist(target_probs[gamma]));
+    return res;
+}
+
 } // namespace nexus

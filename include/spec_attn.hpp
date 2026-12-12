@@ -129,4 +129,36 @@ private:
     std::vector<float> fc_bias_;    // [d]
 };
 
+// Fast Inference from Transformers via Speculative Decoding (arXiv:2211.17192, manifest id 72, Bucket 3):
+// Exact rejection sampling + residual distribution + bonus token sampling (Alg. 1, Sec. 2.2).
+struct SpeculativeSamplingConfig {
+    bool enabled = false;  // Default-off
+    size_t gamma = 4;      // Draft lookahead length
+};
+
+struct SpeculativeSamplingResult {
+    std::vector<int32_t> accepted_tokens; // Accepted draft tokens + 1 resampled/bonus token
+    size_t num_draft_accepted = 0;        // Number of draft tokens accepted before first rejection
+};
+
+class SpeculativeSampler {
+public:
+    explicit SpeculativeSampler(const SpeculativeSamplingConfig& cfg = SpeculativeSamplingConfig{});
+
+    // Verify `draft_tokens` [gamma] with `draft_probs` [gamma][vocab] and `target_probs` [gamma+1][vocab].
+    // Uses uniform draws `u_draws` [gamma] in [0, 1) and `sample_draw` in [0, 1) for deterministic testing.
+    SpeculativeSamplingResult verify_and_sample(
+        const std::vector<int32_t>& draft_tokens,
+        const std::vector<std::vector<float>>& draft_probs,
+        const std::vector<std::vector<float>>& target_probs,
+        const std::vector<float>& u_draws,
+        float sample_draw
+    ) const;
+
+    const SpeculativeSamplingConfig& config() const { return cfg_; }
+
+private:
+    SpeculativeSamplingConfig cfg_;
+};
+
 } // namespace nexus
