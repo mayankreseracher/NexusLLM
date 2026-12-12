@@ -231,3 +231,35 @@ class BucketServeScheduler:
             for i in range(0, len(group), self.cfg.max_batch_size):
                 batches.append(group[i : i + self.cfg.max_batch_size])
         return batches
+
+
+# ============================================================================
+# Preble (arXiv:2407.00023, manifest id 173, Bucket 7):
+# Prefix-aware load-balanced prompt scheduling (E2: Exploitation + Exploration, Sec. 4).
+# ============================================================================
+class PrebleConfig:
+    def __init__(self, enabled: bool = False, load_weight: float = 0.5):
+        self.enabled = enabled
+        self.load_weight = load_weight
+
+
+class PreblePromptScheduler:
+    def __init__(self, cfg: PrebleConfig | None = None):
+        self.cfg = cfg or PrebleConfig()
+
+    def select_worker(
+        self,
+        worker_prefix_hits: List[float],
+        worker_loads: List[float],
+    ) -> int | None:
+        if not self.cfg.enabled or not worker_prefix_hits or len(worker_prefix_hits) != len(worker_loads):
+            return None
+        max_load = max(1.0, max(worker_loads))
+        best_idx = 0
+        best_score = -1e9
+        for i, (hit, load) in enumerate(zip(worker_prefix_hits, worker_loads)):
+            score = hit - self.cfg.load_weight * (load / max_load)
+            if score > best_score:
+                best_score = score
+                best_idx = i
+        return best_idx
