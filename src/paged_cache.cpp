@@ -2091,4 +2091,20 @@ size_t naive_attention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg
     return (4 * seq * dim + 2 * seq * seq) * 4;
 }
 
+
+// ============================================================================
+// BF16 Asymmetry Rounding (arXiv:2609.34272, id 197, Bucket 8)
+// ============================================================================
+float bf16_round_nearest_even(float x, const Bf16RoundConfig& cfg) {
+    if (!cfg.enabled) return x;
+    uint32_t u;
+    std::memcpy(&u, &x, sizeof(uint32_t));
+    const uint32_t bias = ((u >> 16) & 1u) + 0x7FFFu;
+    u += bias;
+    u &= 0xFFFF0000u;
+    float out;
+    std::memcpy(&out, &u, sizeof(float));
+    return out;
+}
+
 } // namespace nexus

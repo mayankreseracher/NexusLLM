@@ -1141,4 +1141,14 @@ size_t flashattention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg)
 
 size_t naive_attention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg);
 
+
+// Broken Symmetry in BF16 Attention (arXiv:2609.34272, manifest id 197, Bucket 8):
+// BF16 round-to-nearest-even: the asymmetric 8-bit-mantissa rounding that
+// breaks gradient symmetry late in training (Sec. 3).
+struct Bf16RoundConfig {
+    bool enabled = false;  // Default-off
+};
+
+float bf16_round_nearest_even(float x, const Bf16RoundConfig& cfg);
+
 } // namespace nexus
