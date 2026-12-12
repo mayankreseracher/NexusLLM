@@ -410,4 +410,17 @@ struct PyramidKVConfig {
 
 std::vector<size_t> compute_pyramid_kv_budgets(const PyramidKVConfig& cfg);
 
+// MiniCache (arXiv:2405.14366, manifest id 11, Bucket 1):
+// Depth-dimension KV cache merging via Spherical Linear Interpolation (SLERP, Sec. 3.1).
+struct MiniCacheConfig {
+    bool enabled = false;  // Default-off
+    float t = 0.5f;        // SLERP interpolation factor
+};
+
+std::vector<float> minicache_slerp_merge(
+    const std::vector<float>& kv_layer_a,
+    const std::vector<float>& kv_layer_b,
+    const MiniCacheConfig& cfg
+);
+
 } // namespace nexus

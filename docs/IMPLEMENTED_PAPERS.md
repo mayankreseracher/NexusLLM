@@ -22,5 +22,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 181 | FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision | [2407.08608](https://arxiv.org/abs/2407.08608) | 8 | `paged_cache` / `transformer_ops` | `include/transformer_ops.hpp` | `tests/test_flash_attention3_decode.cpp` | full |
 | 1 | vAttention: Dynamic Memory Management for Serving LLMs without PagedAttention | [2405.04437](https://arxiv.org/abs/2405.04437) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_vattention_mapper.cpp` | full |
 | 27 | PyramidKV: Dynamic KV Cache Compression based on Pyramidal Information Funneling | [2406.02069](https://arxiv.org/abs/2406.02069) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_pyramid_kv.cpp` | full |
+| 11 | MiniCache: KV Cache Compression in Depth Dimension for Large Language Models | [2405.14366](https://arxiv.org/abs/2405.14366) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_minicache_slerp.cpp` | full |
 
-manifest papers implemented: 18 / 200
+manifest papers implemented: 19 / 200

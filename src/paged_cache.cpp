@@ -507,4 +507,52 @@ std::vector<size_t> compute_pyramid_kv_budgets(const PyramidKVConfig& cfg) {
     return budgets;
 }
 
+// ============================================================================
+// MiniCache (arXiv:2405.14366, manifest id 11, Bucket 1):
+// Depth-dimension KV cache merging via Spherical Linear Interpolation (SLERP, Sec. 3.1).
+// ============================================================================
+std::vector<float> minicache_slerp_merge(
+    const std::vector<float>& kv_layer_a,
+    const std::vector<float>& kv_layer_b,
+    const MiniCacheConfig& cfg
+) {
+    if (!cfg.enabled || kv_layer_a.empty() || kv_layer_a.size() != kv_layer_b.size()) {
+        return {};
+    }
+    const size_t d = kv_layer_a.size();
+    double norm_a = 0.0, norm_b = 0.0, dot = 0.0;
+    for (size_t i = 0; i < d; ++i) {
+        norm_a += static_cast<double>(kv_layer_a[i]) * kv_layer_a[i];
+        norm_b += static_cast<double>(kv_layer_b[i]) * kv_layer_b[i];
+        dot += static_cast<double>(kv_layer_a[i]) * kv_layer_b[i];
+    }
+    norm_a = std::sqrt(norm_a);
+    norm_b = std::sqrt(norm_b);
+    if (norm_a < 1e-8 || norm_b < 1e-8) {
+        return std::vector<float>(d, 0.0f);
+    }
+
+    const double cos_theta = std::max(-1.0, std::min(1.0, dot / (norm_a * norm_b)));
+    const double theta = std::acos(cos_theta);
+    const double avg_norm = 0.5 * (norm_a + norm_b);
+
+    std::vector<float> out(d, 0.0f);
+    if (theta < 1e-5) {
+        // Collinear: linear blend on unit vectors
+        for (size_t i = 0; i < d; ++i) {
+            double u = (1.0 - cfg.t) * (kv_layer_a[i] / norm_a) + cfg.t * (kv_layer_b[i] / norm_b);
+            out[i] = static_cast<float>(u * avg_norm);
+        }
+    } else {
+        const double sin_theta = std::sin(theta);
+        const double w_a = std::sin((1.0 - cfg.t) * theta) / sin_theta;
+        const double w_b = std::sin(cfg.t * theta) / sin_theta;
+        for (size_t i = 0; i < d; ++i) {
+            double u = w_a * (kv_layer_a[i] / norm_a) + w_b * (kv_layer_b[i] / norm_b);
+            out[i] = static_cast<float>(u * avg_norm);
+        }
+    }
+    return out;
+}
+
 } // namespace nexus
