@@ -738,4 +738,17 @@ std::vector<int> evicpress_joint_allocate(
     const EvicPressConfig& cfg
 );
 
+// Sparse Attention across Multiple-context KV Cache (arXiv:2508.11661, manifest id 22, Bucket 1):
+// Cross-context sparse KV selection via representative key summaries (Sec. 3).
+struct MultiContextSparseConfig {
+    bool enabled = false;        // Default-off
+    size_t top_k_contexts = 2;   // Number of contexts selected per query
+};
+
+std::vector<size_t> select_relevant_contexts(
+    const std::vector<float>& q,
+    const std::vector<std::vector<float>>& context_key_summaries,
+    const MultiContextSparseConfig& cfg
+);
+
 } // namespace nexus

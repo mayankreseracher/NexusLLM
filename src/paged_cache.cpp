@@ -1304,4 +1304,35 @@ std::vector<int> evicpress_joint_allocate(
     return bits_out;
 }
 
+// ============================================================================
+// Sparse Attention across Multiple-context KV Cache (arXiv:2508.11661, manifest id 22, Bucket 1):
+// Cross-context sparse KV selection via representative key summaries (Sec. 3).
+// ============================================================================
+std::vector<size_t> select_relevant_contexts(
+    const std::vector<float>& q,
+    const std::vector<std::vector<float>>& context_key_summaries,
+    const MultiContextSparseConfig& cfg
+) {
+    const size_t C = context_key_summaries.size();
+    if (!cfg.enabled || q.empty() || C == 0 || cfg.top_k_contexts == 0) {
+        return {};
+    }
+    std::vector<std::pair<float, size_t>> scored;
+    scored.reserve(C);
+    for (size_t c = 0; c < C; ++c) {
+        const auto& k = context_key_summaries[c];
+        const size_t d = std::min(q.size(), k.size());
+        float dot = 0.0f;
+        for (size_t i = 0; i < d; ++i) dot += q[i] * k[i];
+        scored.emplace_back(dot, c);
+    }
+    const size_t k = std::min(cfg.top_k_contexts, C);
+    std::partial_sort(scored.begin(), scored.begin() + k, scored.end(),
+                      [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<size_t> out;
+    out.reserve(k);
+    for (size_t i = 0; i < k; ++i) out.push_back(scored[i].second);
+    return out;
+}
+
 } // namespace nexus
