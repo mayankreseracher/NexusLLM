@@ -723,4 +723,24 @@ float spec_acceptance_disparity(
     return hi - lo;
 }
 
+
+// ============================================================================
+// Mistletoe Collapse Detection (arXiv:2605.14005, id 90, Bucket 3)
+// ============================================================================
+bool mistletoe_detect_collapse(
+    const std::vector<float>& acceptance_history,
+    const MistletoeConfig& cfg
+) {
+    if (!cfg.enabled || acceptance_history.size() <= cfg.min_history) return false;
+    const size_t n_prev = acceptance_history.size() - 1;
+    double mean = 0.0;
+    for (size_t i = 0; i < n_prev; ++i) mean += acceptance_history[i];
+    mean /= static_cast<double>(n_prev);
+    double var = 0.0;
+    for (size_t i = 0; i < n_prev; ++i) { const double d = acceptance_history[i] - mean; var += d * d; }
+    var /= static_cast<double>(n_prev);
+    const double threshold = mean - static_cast<double>(cfg.k_sigma) * std::sqrt(var);
+    return static_cast<double>(acceptance_history.back()) < threshold;
+}
+
 } // namespace nexus

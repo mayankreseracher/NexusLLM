@@ -441,4 +441,21 @@ float spec_acceptance_disparity(
     const SpecDisparityConfig& cfg
 );
 
+
+// Mistletoe: Stealthy Acceleration-Collapse Attacks on Speculative Decoding
+// (arXiv:2605.14005, manifest id 90, Bucket 3):
+// Collapse detector: flag when the latest acceptance rate falls below
+// (running mean - k*std) of prior windows, the signature of a stealthy
+// acceptance-collapse attack (Sec. 3).
+struct MistletoeConfig {
+    bool enabled = false;              // Default-off
+    float k_sigma = 2.0f;
+    size_t min_history = 3;
+};
+
+bool mistletoe_detect_collapse(
+    const std::vector<float>& acceptance_history,
+    const MistletoeConfig& cfg
+);
+
 } // namespace nexus
