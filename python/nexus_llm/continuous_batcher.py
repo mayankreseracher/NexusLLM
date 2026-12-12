@@ -672,3 +672,29 @@ class SoftwareAgingMonitor:
             return None
         return s >= self.cfg.slowdown_threshold
 
+
+
+class SustainabilityConfig:
+    def __init__(self, enabled: bool = False, w_energy: float = 1.0, w_water: float = 0.1, w_co2: float = 0.5):
+        self.enabled = enabled
+        self.w_energy = w_energy
+        self.w_water = w_water
+        self.w_co2 = w_co2
+
+
+class SustainabilityScorer:
+    """Beyond energy: multi-dimensional sustainability score combining
+    energy, water, and CO2 with configurable weights (lower is better) (Sec. 3)."""
+    def __init__(self, cfg: SustainabilityConfig | None = None):
+        self.cfg = cfg or SustainabilityConfig()
+
+    def score(self, energy_kwh: float, water_l: float, co2_kg: float) -> float | None:
+        if not self.cfg.enabled:
+            return None
+        return self.cfg.w_energy * energy_kwh + self.cfg.w_water * water_l + self.cfg.w_co2 * co2_kg
+
+    def select_best(self, configs: List[Dict[str, float]]) -> int | None:
+        if not self.cfg.enabled or not configs:
+            return None
+        return min(range(len(configs)), key=lambda i: self.score(configs[i].get("energy_kwh", 0.0), configs[i].get("water_l", 0.0), configs[i].get("co2_kg", 0.0)))
+
