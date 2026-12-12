@@ -504,4 +504,26 @@ std::vector<float> eigen_attention_project(
     const EigenAttentionConfig& cfg
 );
 
+// LayerKV (arXiv:2410.00428, manifest id 20, Bucket 1):
+// Layer-wise KV cache offloading & pipelined prefetching (Sec. 3).
+struct LayerKVConfig {
+    bool enabled = false;        // Default-off
+    size_t num_layers = 32;      // Total transformer layers
+    size_t max_gpu_layers = 8;   // Maximum layers resident on GPU
+};
+
+class LayerKVManager {
+public:
+    explicit LayerKVManager(const LayerKVConfig& cfg = LayerKVConfig{});
+
+    bool assign_layer(size_t layer_idx, bool prefer_gpu = true);
+    bool prefetch_layer(size_t layer_idx);
+    bool is_on_gpu(size_t layer_idx) const;
+    size_t gpu_layer_count() const;
+
+private:
+    LayerKVConfig cfg_;
+    std::vector<bool> on_gpu_;
+};
+
 } // namespace nexus

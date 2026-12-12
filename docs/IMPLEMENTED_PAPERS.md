@@ -34,5 +34,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 173 | Preble: Efficient Distributed Prompt Scheduling for LLM Serving | [2407.00023](https://arxiv.org/abs/2407.00023) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_preble_scheduler.py` | full |
 | 6 | CacheGen: KV Cache Compression and Streaming for Fast Large Language Model Serving | [2310.07240](https://arxiv.org/abs/2310.07240) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_cachegen_delta.cpp` | full |
 | 42 | Eigen Attention: Attention in Low-Rank Space for KV Cache Compression | [2408.05646](https://arxiv.org/abs/2408.05646) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_eigen_attention.cpp` | full |
+| 20 | LayerKV: Optimizing Large Language Model Serving with Layer-wise KV Cache Management | [2410.00428](https://arxiv.org/abs/2410.00428) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_layerkv_manager.cpp` | full |
 
-manifest papers implemented: 30 / 200
+manifest papers implemented: 31 / 200

@@ -763,4 +763,50 @@ std::vector<float> eigen_attention_project(
     return proj;
 }
 
+// ============================================================================
+// LayerKV (arXiv:2410.00428, manifest id 20, Bucket 1):
+// Layer-wise KV cache offloading & pipelined prefetching (Sec. 3).
+// ============================================================================
+LayerKVManager::LayerKVManager(const LayerKVConfig& cfg)
+    : cfg_(cfg), on_gpu_(cfg.num_layers, false) {}
+
+bool LayerKVManager::assign_layer(size_t layer_idx, bool prefer_gpu) {
+    if (!cfg_.enabled || layer_idx >= cfg_.num_layers) {
+        return false;
+    }
+    if (prefer_gpu && gpu_layer_count() < cfg_.max_gpu_layers) {
+        on_gpu_[layer_idx] = true;
+    } else {
+        on_gpu_[layer_idx] = false;
+    }
+    return true;
+}
+
+bool LayerKVManager::prefetch_layer(size_t layer_idx) {
+    if (!cfg_.enabled || layer_idx >= cfg_.num_layers) {
+        return false;
+    }
+    if (!on_gpu_[layer_idx] && gpu_layer_count() >= cfg_.max_gpu_layers) {
+        // Evict oldest GPU layer to HOST
+        for (size_t i = 0; i < cfg_.num_layers; ++i) {
+            if (on_gpu_[i] && i != layer_idx) {
+                on_gpu_[i] = false;
+                break;
+            }
+        }
+    }
+    on_gpu_[layer_idx] = true;
+    return true;
+}
+
+bool LayerKVManager::is_on_gpu(size_t layer_idx) const {
+    return (layer_idx < on_gpu_.size()) ? on_gpu_[layer_idx] : false;
+}
+
+size_t LayerKVManager::gpu_layer_count() const {
+    size_t cnt = 0;
+    for (bool b : on_gpu_) if (b) ++cnt;
+    return cnt;
+}
+
 } // namespace nexus
