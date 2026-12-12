@@ -814,4 +814,18 @@ std::vector<float> antkv_quantize_with_anchors(
     const AnTKVConfig& cfg
 );
 
+// KVReviver (arXiv:2512.17917, manifest id 29, Bucket 1):
+// Reversible KV cache compression with sketch-based token reconstruction (Sec. 3).
+struct KVReviverConfig {
+    bool enabled = false;  // Default-off
+    size_t sketch_dim = 4; // Sketch dimension r < head_dim
+};
+
+std::vector<float> kvreviver_sketch_and_reconstruct(
+    const std::vector<float>& kv_vec,
+    const std::vector<float>& sketch_matrix,
+    size_t head_dim,
+    const KVReviverConfig& cfg
+);
+
 } // namespace nexus

@@ -1503,4 +1503,33 @@ std::vector<float> antkv_quantize_with_anchors(
     return out;
 }
 
+// ============================================================================
+// KVReviver (arXiv:2512.17917, manifest id 29, Bucket 1):
+// Reversible KV cache compression with sketch-based token reconstruction (Sec. 3).
+// ============================================================================
+std::vector<float> kvreviver_sketch_and_reconstruct(
+    const std::vector<float>& kv_vec,
+    const std::vector<float>& sketch_matrix,
+    size_t head_dim,
+    const KVReviverConfig& cfg
+) {
+    if (!cfg.enabled || head_dim == 0 || cfg.sketch_dim == 0 ||
+        kv_vec.size() != head_dim || sketch_matrix.size() != cfg.sketch_dim * head_dim) {
+        return {};
+    }
+    std::vector<float> z(cfg.sketch_dim, 0.0f);
+    for (size_t r = 0; r < cfg.sketch_dim; ++r) {
+        float acc = 0.0f;
+        for (size_t d = 0; d < head_dim; ++d) acc += sketch_matrix[r * head_dim + d] * kv_vec[d];
+        z[r] = acc;
+    }
+    std::vector<float> recon(head_dim, 0.0f);
+    for (size_t d = 0; d < head_dim; ++d) {
+        float acc = 0.0f;
+        for (size_t r = 0; r < cfg.sketch_dim; ++r) acc += sketch_matrix[r * head_dim + d] * z[r];
+        recon[d] = acc;
+    }
+    return recon;
+}
+
 } // namespace nexus
