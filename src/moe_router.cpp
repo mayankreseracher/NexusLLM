@@ -496,4 +496,18 @@ std::vector<std::vector<size_t>> canonical_topk_route(
     return out;
 }
 
+
+// ============================================================================
+// LEMoE Edit-Locality Routing (arXiv:2406.20030, id 102, Bucket 4)
+// ============================================================================
+std::vector<bool> lemoe_edit_mask(
+    const std::vector<float>& edit_scope_scores,
+    const LemoeConfig& cfg
+) {
+    if (!cfg.enabled) return std::vector<bool>(edit_scope_scores.size(), false);
+    std::vector<bool> out(edit_scope_scores.size());
+    for (size_t i = 0; i < edit_scope_scores.size(); ++i) out[i] = edit_scope_scores[i] >= cfg.edit_threshold;
+    return out;
+}
+
 } // namespace nexus

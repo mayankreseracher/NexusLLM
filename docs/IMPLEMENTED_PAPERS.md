@@ -166,5 +166,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 99 | Task-Conditioned Routing Signatures in Sparse Mixture-of-Experts Transformers | [2603.11114](https://arxiv.org/abs/2603.11114) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_task_signature_routing.cpp` | full |
 | 100 | Bayesian Mixture of Experts For Large Language Models | [2511.08968](https://arxiv.org/abs/2511.08968) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_bayesian_moe.cpp` | full |
 | 101 | Mixture of Experts in Large Language Models | [2507.11181](https://arxiv.org/abs/2507.11181) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_canonical_topk_routing.cpp` | full |
+| 102 | LEMoE: Advanced Mixture of Experts Adaptor for Lifelong Model Editing of Large Language Models | [2406.20030](https://arxiv.org/abs/2406.20030) | 4 | `moe_router` | `src/moe_router.cpp` | `tests/test_lemoe_routing.cpp` | full |
 
-manifest papers implemented: 162 / 200
+manifest papers implemented: 163 / 200

@@ -204,4 +204,19 @@ std::vector<std::vector<size_t>> canonical_topk_route(
     const CanonicalTopkConfig& cfg
 );
 
+
+// LEMoE: Mixture of Experts Adaptor for Lifelong Model Editing
+// (arXiv:2406.20030, manifest id 102, Bucket 4):
+// Edit-locality routing: tokens whose edit-scope score clears the threshold
+// are routed to edit experts, everything else to the frozen base (Sec. 3).
+struct LemoeConfig {
+    bool enabled = false;  // Default-off
+    float edit_threshold = 0.7f;
+};
+
+std::vector<bool> lemoe_edit_mask(
+    const std::vector<float>& edit_scope_scores,
+    const LemoeConfig& cfg
+);
+
 } // namespace nexus
