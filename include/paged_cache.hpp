@@ -639,4 +639,16 @@ LosslessKVCompressed lossless_kv_compress(
 
 std::vector<float> lossless_kv_decompress(const LosslessKVCompressed& comp);
 
+// Residual Vector Quantization for KV Cache (arXiv:2410.15704, manifest id 15, Bucket 1):
+// Multi-stage residual vector quantization (RVQ) for KV cache compression (Sec. 3).
+struct ResidualVQConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> residual_vq_encode_decode(
+    const std::vector<float>& kv_vec,
+    const std::vector<std::vector<std::vector<float>>>& stage_codebooks,
+    const ResidualVQConfig& cfg
+);
+
 } // namespace nexus

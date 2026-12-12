@@ -47,5 +47,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 82 | RASD: Retrieval-Augmented Speculative Decoding | [2503.03434](https://arxiv.org/abs/2503.03434) | 3 | `spec_attn` | `include/spec_attn.hpp`, `src/spec_attn.cpp` | `tests/test_rasd_drafter.cpp` | full |
 | 69 | KurTail : Kurtosis-based LLM Quantization | [2503.01483](https://arxiv.org/abs/2503.01483) | 2 | `quantization.cpp` | `include/quantization.hpp`, `src/quantization.cpp` | `tests/test_kurtail_quant.cpp` | full |
 | 19 | Lossless KV Cache Compression to 2% | [2410.15252](https://arxiv.org/abs/2410.15252) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_lossless_kv_2pct.cpp` | full |
+| 15 | Residual vector quantization for KV cache compression in large language model | [2410.15704](https://arxiv.org/abs/2410.15704) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_residual_vq.cpp` | full |
 
-manifest papers implemented: 43 / 200
+manifest papers implemented: 44 / 200

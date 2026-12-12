@@ -1047,4 +1047,45 @@ std::vector<float> lossless_kv_decompress(const LosslessKVCompressed& comp) {
     return out;
 }
 
+// ============================================================================
+// Residual Vector Quantization for KV Cache (arXiv:2410.15704, manifest id 15, Bucket 1):
+// Multi-stage residual vector quantization (RVQ) for KV cache compression (Sec. 3).
+// ============================================================================
+std::vector<float> residual_vq_encode_decode(
+    const std::vector<float>& kv_vec,
+    const std::vector<std::vector<std::vector<float>>>& stage_codebooks,
+    const ResidualVQConfig& cfg
+) {
+    if (!cfg.enabled || kv_vec.empty() || stage_codebooks.empty()) {
+        return {};
+    }
+    const size_t d = kv_vec.size();
+    std::vector<float> residual = kv_vec;
+    std::vector<float> recon(d, 0.0f);
+
+    for (const auto& codebook : stage_codebooks) {
+        if (codebook.empty()) continue;
+        size_t best_idx = 0;
+        double best_dist = std::numeric_limits<double>::infinity();
+        for (size_t c = 0; c < codebook.size(); ++c) {
+            if (codebook[c].size() != d) continue;
+            double dist = 0.0;
+            for (size_t i = 0; i < d; ++i) {
+                double diff = residual[i] - codebook[c][i];
+                dist += diff * diff;
+            }
+            if (dist < best_dist) {
+                best_dist = dist;
+                best_idx = c;
+            }
+        }
+        const auto& chosen = codebook[best_idx];
+        for (size_t i = 0; i < d; ++i) {
+            recon[i] += chosen[i];
+            residual[i] -= chosen[i];
+        }
+    }
+    return recon;
+}
+
 } // namespace nexus
