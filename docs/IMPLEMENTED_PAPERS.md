@@ -197,5 +197,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 190 | Representation Shift: Unifying Token Compression with FlashAttention | [2508.00367](https://arxiv.org/abs/2508.00367) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_representation_shift.cpp` | full |
 | 191 | Low-Cost FlashAttention with Fused Exponential and Multiplication Hardware Operators | [2505.14314](https://arxiv.org/abs/2505.14314) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_fused_exp2.cpp` | full |
 | 192 | Vectorized FlashAttention with Low-cost Exponential Computation in RISC-V Vector Processors | [2510.06834](https://arxiv.org/abs/2510.06834) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_vector_exp_approx.cpp` | full |
+| 193 | Rank-Factorized Implicit Neural Bias: Scaling Super-Resolution Transformer with FlashAttention | [2603.06738](https://arxiv.org/abs/2603.06738) | 8 | `paged_cache` | `src/paged_cache.cpp` | `tests/test_rank_factorized_projection.cpp` | full |
 
-manifest papers implemented: 193 / 200
+manifest papers implemented: 194 / 200

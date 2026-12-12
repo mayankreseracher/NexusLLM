@@ -2030,4 +2030,33 @@ std::vector<float> vector_exp_approx(
     return out;
 }
 
+
+// ============================================================================
+// Rank-Factorized Projection (arXiv:2603.06738, id 193, Bucket 8)
+// ============================================================================
+std::vector<float> rank_factorized_project(
+    const std::vector<float>& x,
+    const std::vector<float>& A,
+    const std::vector<float>& B,
+    size_t n, size_t d_in, size_t r, size_t d_out,
+    const RankFactorizedConfig& cfg
+) {
+    std::vector<float> out(n * d_out, 0.0f);
+    if (!cfg.enabled || x.size() != n * d_in || A.size() != d_in * r || B.size() != r * d_out) return out;
+    std::vector<float> tmp(n * r, 0.0f);
+    for (size_t i = 0; i < n; ++i)
+        for (size_t k = 0; k < r; ++k) {
+            float s = 0.0f;
+            for (size_t d = 0; d < d_in; ++d) s += x[i * d_in + d] * A[d * r + k];
+            tmp[i * r + k] = s;
+        }
+    for (size_t i = 0; i < n; ++i)
+        for (size_t o = 0; o < d_out; ++o) {
+            float s = 0.0f;
+            for (size_t k = 0; k < r; ++k) s += tmp[i * r + k] * B[k * d_out + o];
+            out[i * d_out + o] = s;
+        }
+    return out;
+}
+
 } // namespace nexus

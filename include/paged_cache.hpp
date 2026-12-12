@@ -1102,4 +1102,19 @@ std::vector<float> vector_exp_approx(
     const VectorExpConfig& cfg
 );
 
+
+// Rank-Factorized Implicit Neural Bias (arXiv:2603.06738, manifest id 193, Bucket 8):
+// Low-rank factorized projection y = x A B with inner rank r (Sec. 3).
+struct RankFactorizedConfig {
+    bool enabled = false;  // Default-off
+};
+
+std::vector<float> rank_factorized_project(
+    const std::vector<float>& x,       // [n x d_in]
+    const std::vector<float>& A,       // [d_in x r]
+    const std::vector<float>& B,       // [r x d_out]
+    size_t n, size_t d_in, size_t r, size_t d_out,
+    const RankFactorizedConfig& cfg
+);
+
 } // namespace nexus
