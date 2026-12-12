@@ -20,8 +20,9 @@ std::vector<float> SpecAttnIndexer::aggregate_page_attention_scores(
         const float* row = attn_weights + q * seq_len;
         for (size_t pos = 0; pos < seq_len; ++pos) {
             const size_t b_idx = pos / BLOCK_SIZE;
-            if (b_idx < num_blocks) {
-                scores[b_idx] += row[pos];
+            const float w = row[pos];
+            if (b_idx < num_blocks && std::isfinite(w) && w >= 0.0f) {
+                scores[b_idx] += w;
             }
         }
     }
@@ -41,7 +42,7 @@ void SpecAttnIndexer::record_verification_attention(
     float ema_alpha
 ) {
     const size_t n = std::min(block_table.size(), page_scores.size());
-    if (n == 0) return;
+    if (n == 0 || !std::isfinite(ema_alpha)) return;
 
     auto& head_map = page_scores_[make_key(layer_idx, kv_head_idx)];
     const float alpha = std::clamp(ema_alpha, 0.0f, 1.0f);
@@ -49,6 +50,9 @@ void SpecAttnIndexer::record_verification_attention(
     for (size_t i = 0; i < n; ++i) {
         const int32_t pid = block_table[i];
         const float s = page_scores[i];
+        if (!std::isfinite(s) || s < 0.0f) {
+            continue;
+        }
         auto it = head_map.find(pid);
         if (it == head_map.end()) {
             head_map.emplace(pid, s);
@@ -85,9 +89,12 @@ SparsityPartition SpecAttnIndexer::select_draft_pages(
     for (size_t i = recent_start; i < total; ++i) selected[i] = true;
 
     const size_t pinned_count = sink_end + (total - recent_start);
+    const float safe_ratio = std::isfinite(cfg.retention_ratio)
+        ? std::clamp(cfg.retention_ratio, 0.0f, 1.0f)
+        : 0.0f;
     const size_t target_total = std::min(
         total,
-        std::max(cfg.min_pages, static_cast<size_t>(std::ceil(cfg.retention_ratio * static_cast<float>(total))))
+        std::max(cfg.min_pages, static_cast<size_t>(std::ceil(safe_ratio * static_cast<float>(total))))
     );
 
     if (target_total > pinned_count && recent_start > sink_end) {
@@ -98,7 +105,7 @@ SparsityPartition SpecAttnIndexer::select_draft_pages(
         const auto& head_map = head_it->second;
         for (size_t i = sink_end; i < recent_start; ++i) {
             auto it = head_map.find(block_table[i]);
-            const float score = (it != head_map.end()) ? it->second : 0.0f;
+            const float score = (it != head_map.end() && std::isfinite(it->second)) ? it->second : 0.0f;
             mid_candidates.emplace_back(score, i);
         }
 

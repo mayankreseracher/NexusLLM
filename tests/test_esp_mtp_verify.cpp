@@ -352,6 +352,149 @@ int main(int argc, char** argv) {
         }
     }
 
+    // =========================================================================
+    // Gate 7: Branching-tree KV compaction & logical depth RoPE on sibling rejection
+    // =========================================================================
+    std::cout << "[Test 7] Compaction & RoPE: proving winning branch compacted cleanly on branching rejection...\n";
+    {
+        auto tree_kv = std::make_shared<nexus::PagedKVCacheManager>(32, 1, NUM_KV_HEADS, HEAD_DIM);
+        auto ref_kv = std::make_shared<nexus::PagedKVCacheManager>(32, 1, NUM_KV_HEADS, HEAD_DIM);
+        nexus::TransformerEngine tree_engine(nullptr, tree_kv, meta);
+        nexus::TransformerEngine ref_engine(nullptr, ref_kv, meta);
+        EspMtpVerifyTest::setup_sibling_test_weights(tree_engine);
+        EspMtpVerifyTest::setup_sibling_test_weights(ref_engine);
+
+        // Gate 7a: Branching tree {50, 101(poison), 102(good)} at prefix_len = 14 across 2 blocks.
+        // Slot 14 = node 0 (50), slot 15 = node 1 (poison 101), slot 16 (block 1!) = node 2 (accepted 102).
+        const size_t baseline_free = tree_kv->get_free_blocks_count();
+        auto t_blocks = tree_kv->allocate_blocks(2, 555);
+        auto r_blocks = ref_kv->allocate_blocks(2, 556);
+        for (size_t p = 0; p < 14; ++p) {
+            tree_engine.forward_token(1, p, t_blocks, 0.0f);
+            ref_engine.forward_token(1, p, r_blocks, 0.0f);
+        }
+
+        EspCandidateTree branch_tree;
+        branch_tree.depth = 2;
+        branch_tree.width = 2;
+        branch_tree.verification_sequence = {50, 101, 102};
+        branch_tree.parent_indices = {SIZE_MAX, 0, 0};
+
+        InferenceRequest req;
+        req.esp_mtp_enabled = true;
+        req.esp_candidate_tree = std::make_shared<EspCandidateTree>(branch_tree);
+
+        SpeculativeVerifyResult vres;
+        {
+            EspContextGuard guard(&tree_engine, &req);
+            tree_engine.set_tree_mask_enabled(true);
+            vres = tree_engine.forward_speculative_verify(42, 14, {}, t_blocks, 0.0f);
+        }
+        if (vres.num_accepted != 2 || vres.accepted_tokens != std::vector<int32_t>{50, 102}) {
+            std::cerr << "[FAIL] Gate 7a: Expected accepted {50, 102}, got count=" << vres.num_accepted << "\n";
+            return 1;
+        }
+        if (tree_kv->get_free_blocks_count() != baseline_free - 1) {
+            std::cerr << "[FAIL] Gate 7a: Cross-block rollback failed to free block 1 (free="
+                      << tree_kv->get_free_blocks_count() << " expected " << (baseline_free - 1) << ")\n";
+            return 1;
+        }
+
+        // Sequential ground truth for winning branch {50, 102} at positions 14 and 15
+        ref_engine.forward_token(50, 14, r_blocks, 0.0f);
+        ref_engine.forward_token(102, 15, r_blocks, 0.0f);
+
+        KVBlock* t_blk0 = tree_kv->get_block(t_blocks[0]);
+        KVBlock* r_blk0 = ref_kv->get_block(r_blocks[0]);
+        if (!t_blk0 || !r_blk0 || t_blk0->tokens_occupied != 16) {
+            std::cerr << "[FAIL] Gate 7a: Invalid retained block state after rollback\n";
+            return 1;
+        }
+        float max_kv_diff = 0.0f;
+        for (size_t h = 0; h < NUM_KV_HEADS; ++h) {
+            for (size_t s = 14; s < 16; ++s) {
+                for (size_t d = 0; d < HEAD_DIM; ++d) {
+                    size_t idx = (h * BLOCK_SIZE * HEAD_DIM) + (s * HEAD_DIM) + d;
+                    max_kv_diff = std::max(max_kv_diff, std::fabs(t_blk0->key_data[idx] - r_blk0->key_data[idx]));
+                    max_kv_diff = std::max(max_kv_diff, std::fabs(t_blk0->value_data[idx] - r_blk0->value_data[idx]));
+                }
+            }
+        }
+        if (max_kv_diff > 1e-5f) {
+            std::cerr << "[FAIL] Gate 7a: Compacted KV/RoPE mismatch at slots 14..15 (max_kv_diff="
+                      << max_kv_diff << " — rejected sibling KV leaked into slot 15!)\n";
+            return 1;
+        }
+
+        // Verify next decode token matches sequential reference (no poison token 101 leakage)
+        int32_t t_next = tree_engine.forward_token(77, 16, t_blocks, 0.0f);
+        int32_t r_next = ref_engine.forward_token(77, 16, r_blocks, 0.0f);
+        if (t_next != r_next) {
+            std::cerr << "[FAIL] Gate 7a: Post-verify decode token mismatch (" << t_next << " vs " << r_next << ")\n";
+            return 1;
+        }
+        tree_kv->release_blocks({t_blocks[0]});
+        ref_kv->release_blocks(r_blocks);
+
+        // Gate 7b: Root-sibling tree {101, 102} with parent_indices={SIZE_MAX, SIZE_MAX} at prefix_len=15.
+        // Sibling 1 (102, initially in block 1 slot 0) wins over rejected sibling 0 (101 in block 0 slot 15).
+        auto sb_t_blocks = tree_kv->allocate_blocks(2, 557);
+        auto sb_r_blocks = ref_kv->allocate_blocks(1, 558);
+        for (size_t p = 0; p < 15; ++p) {
+            tree_engine.forward_token(1, p, sb_t_blocks, 0.0f);
+            ref_engine.forward_token(1, p, sb_r_blocks, 0.0f);
+        }
+        EspCandidateTree sib_tree;
+        sib_tree.depth = 1;
+        sib_tree.width = 2;
+        sib_tree.verification_sequence = {101, 102};
+        sib_tree.parent_indices = {SIZE_MAX, SIZE_MAX};
+        req.esp_candidate_tree = std::make_shared<EspCandidateTree>(sib_tree);
+
+        SpeculativeVerifyResult sres;
+        {
+            EspContextGuard guard(&tree_engine, &req);
+            sres = tree_engine.forward_speculative_verify(42, 15, {}, sb_t_blocks, 0.0f);
+        }
+        if (sres.num_accepted != 1 || sres.accepted_tokens != std::vector<int32_t>{102}) {
+            std::cerr << "[FAIL] Gate 7b: Expected accepted {102}, got count=" << sres.num_accepted << "\n";
+            return 1;
+        }
+        if (tree_kv->get_free_blocks_count() != baseline_free - 1) {
+            std::cerr << "[FAIL] Gate 7b: Rollback failed to reclaim second block\n";
+            return 1;
+        }
+        ref_engine.forward_token(102, 15, sb_r_blocks, 0.0f);
+        KVBlock* st_blk = tree_kv->get_block(sb_t_blocks[0]);
+        KVBlock* sr_blk = ref_kv->get_block(sb_r_blocks[0]);
+        float sib_diff = 0.0f;
+        for (size_t h = 0; h < NUM_KV_HEADS; ++h) {
+            for (size_t d = 0; d < HEAD_DIM; ++d) {
+                size_t idx = (h * BLOCK_SIZE * HEAD_DIM) + (15 * HEAD_DIM) + d;
+                sib_diff = std::max(sib_diff, std::fabs(st_blk->key_data[idx] - sr_blk->key_data[idx]));
+                sib_diff = std::max(sib_diff, std::fabs(st_blk->value_data[idx] - sr_blk->value_data[idx]));
+            }
+        }
+        if (sib_diff > 1e-5f) {
+            std::cerr << "[FAIL] Gate 7b: Non-zero root sibling KV not compacted to pos 15 (diff=" << sib_diff << ")\n";
+            return 1;
+        }
+        tree_kv->release_blocks({sb_t_blocks[0]});
+        ref_kv->release_blocks(sb_r_blocks);
+
+        // Gate 7c: Cyclic malformed parent_indices guard (must terminate instead of infinite loop)
+        EspCandidateTree cyclic_tree;
+        cyclic_tree.depth = 2;
+        cyclic_tree.width = 1;
+        cyclic_tree.verification_sequence = {10, 20};
+        cyclic_tree.parent_indices = {1, 0};
+        std::vector<std::vector<float>> dummy_logits(2, std::vector<float>(VOCAB_SIZE, 0.0f));
+        auto cyc_res = tree_engine.evaluate_tree_acceptance(cyclic_tree, dummy_logits, 0.0f);
+        (void)cyc_res;
+
+        std::cout << "         [PASS] Gate 7 passed (branching-tree KV compaction, logical RoPE, and cycle guard verified).\n";
+    }
+
     std::cout << "--------------------------------------------------------------------------------\n";
     std::cout << "[SUCCESS] ALL STEP 4 VALIDATION GATES MET AND VERIFIED!\n";
     std::cout << "--------------------------------------------------------------------------------\n";

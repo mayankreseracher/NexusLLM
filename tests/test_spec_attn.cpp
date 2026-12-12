@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <vector>
 
@@ -78,7 +79,43 @@ int main() {
     assert(indexer.tracked_page_count(0, 0) == num_blocks - 1);
     indexer.reset();
     assert(indexer.tracked_page_count(0, 0) == 0);
-    std::cout << "[PASS] Gate 4: Page eviction & reset cleanup verified\n\n";
+    std::cout << "[PASS] Gate 4: Page eviction & reset cleanup verified\n";
+
+    // 5. Proving test (SpecAttn EMA + ratio safety guards):
+    // Non-finite / negative scores or NaN ema_alpha must not poison valid EMA state
+    // or corrupt partial_sort; negative/NaN retention_ratio must clamp cleanly.
+    std::vector<float> clean_scores(num_blocks, 0.01f);
+    clean_scores[7] = 0.80f;  // page 107 dominant
+    clean_scores[11] = 0.20f; // page 111 secondary
+    indexer.record_verification_attention(0, 0, block_table, clean_scores, 0.5f);
+
+    std::vector<float> corrupt_scores(num_blocks, 0.01f);
+    corrupt_scores[7] = -100.0f;
+    corrupt_scores[8] = std::numeric_limits<float>::quiet_NaN();
+    corrupt_scores[9] = std::numeric_limits<float>::infinity();
+    corrupt_scores[11] = 0.25f;
+    indexer.record_verification_attention(0, 0, block_table, corrupt_scores, 0.5f);
+    indexer.record_verification_attention(0, 0, block_table, clean_scores, std::numeric_limits<float>::quiet_NaN());
+
+    SparsityPartition guarded = indexer.select_draft_pages(0, 0, block_table, cfg);
+    if (guarded.selected_page_ids.size() != 4 || guarded.selected_page_ids[1] != 107) {
+        std::cerr << "[FAIL] Gate 5a: Non-finite/negative score or NaN ema_alpha corrupted SpecAttn selection (size="
+                  << guarded.selected_page_ids.size()
+                  << ", mid=" << (guarded.selected_page_ids.size() > 1 ? guarded.selected_page_ids[1] : -1) << ")\n";
+        return 1;
+    }
+
+    SpecAttnConfig bad_ratio_cfg = cfg;
+    bad_ratio_cfg.retention_ratio = -0.5f;
+    SparsityPartition clamped_neg = indexer.select_draft_pages(0, 0, block_table, bad_ratio_cfg);
+    bad_ratio_cfg.retention_ratio = std::numeric_limits<float>::quiet_NaN();
+    SparsityPartition clamped_nan = indexer.select_draft_pages(0, 0, block_table, bad_ratio_cfg);
+    if (clamped_neg.selected_page_ids.size() != 4 || clamped_nan.selected_page_ids.size() != 4) {
+        std::cerr << "[FAIL] Gate 5b: Invalid retention_ratio failed to clamp to min_pages=4 (neg="
+                  << clamped_neg.selected_page_ids.size() << ", nan=" << clamped_nan.selected_page_ids.size() << ")\n";
+        return 1;
+    }
+    std::cout << "[PASS] Gate 5: Non-finite/negative EMA and retention_ratio guards verified\n\n";
     std::cout << "[STATUS] SPEC_ATTN_VERIFIED\n";
     return 0;
 }

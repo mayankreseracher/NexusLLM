@@ -10,6 +10,11 @@
 #include "forward_pass.hpp"
 #include "nexus_backend.hpp"
 #include "partition_manager.hpp"
+#include "spec_attn.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
 
 namespace nexus {
     class EngineContext;
@@ -318,7 +323,13 @@ NEXUS_API int32_t nexus_step_speculative_verify(
 
     std::vector<int32_t> drafts(draft_tokens, draft_tokens + num_drafts);
     size_t blocks_needed = (position + num_drafts + nexus::BLOCK_SIZE) / nexus::BLOCK_SIZE;
-    auto blocks = eng->kv_mgr->allocate_blocks(blocks_needed > 0 ? blocks_needed : 1);
+    if (blocks_needed == 0) blocks_needed = 1;
+    constexpr uint64_t kAbiSpecOwner = 1;
+    auto blocks = eng->kv_mgr->allocate_blocks(blocks_needed, kAbiSpecOwner);
+    if (blocks.size() < blocks_needed) {
+        if (!blocks.empty()) eng->kv_mgr->release_blocks(blocks);
+        return -2;
+    }
 
     auto result = eng->transformer->forward_speculative_verify(current_token, position, drafts, blocks, 0.0f);
 
@@ -332,6 +343,17 @@ NEXUS_API int32_t nexus_step_speculative_verify(
     }
     if (out_correction_token) {
         *out_correction_token = result.bonus_or_correction_token;
+    }
+
+    if (result.all_drafts_accepted) {
+        eng->kv_mgr->release_blocks(blocks);
+    } else {
+        size_t kept_len = position + result.num_accepted + 1;
+        size_t kept_blocks = std::min(blocks.size(), (kept_len + nexus::BLOCK_SIZE - 1) / nexus::BLOCK_SIZE);
+        if (kept_blocks > 0) {
+            std::vector<int32_t> retained(blocks.begin(), blocks.begin() + kept_blocks);
+            eng->kv_mgr->release_blocks(retained);
+        }
     }
 
     return 0;
@@ -620,6 +642,137 @@ NEXUS_API int32_t nexus_verify_partition_and_bucketed_lru(void) {
                 for (size_t i = 0; i < q_cols; ++i) ref += q_w[i] * q_x[i];
                 if (std::fabs(q_y[r] - ref) > 1e-3f * (1.0f + std::fabs(ref))) return -22;
             }
+        }
+    }
+
+    // Test 9: Bucket 3 audit — SpecAttn EMA/ratio safety, branching-tree KV compaction
+    // & logical-depth RoPE rollback, and C ABI speculative verify block reclamation.
+    // Failure codes continue from -23.
+    {
+        nexus::SpecAttnIndexer sa_idx;
+        std::vector<int32_t> sa_blocks = {10, 11, 12, 13, 14, 15, 16, 17};
+        std::vector<float> sa_clean = {0.01f, 0.01f, 0.80f, 0.20f, 0.01f, 0.01f, 0.01f, 0.01f};
+        nexus::SpecAttnConfig sa_cfg;
+        sa_cfg.retention_ratio = 0.25f;
+        sa_cfg.sink_pages = 1;
+        sa_cfg.recent_window_pages = 1;
+        sa_cfg.min_pages = 3;
+
+        sa_idx.record_verification_attention(0, 0, sa_blocks, sa_clean, 0.5f);
+        std::vector<float> sa_bad = {0.01f, 0.01f, -50.0f, 0.25f, std::numeric_limits<float>::quiet_NaN(), 0.01f, 0.01f, 0.01f};
+        sa_idx.record_verification_attention(0, 0, sa_blocks, sa_bad, 0.5f);
+        sa_idx.record_verification_attention(0, 0, sa_blocks, sa_clean, std::numeric_limits<float>::quiet_NaN());
+
+        auto sa_sel = sa_idx.select_draft_pages(0, 0, sa_blocks, sa_cfg);
+        if (sa_sel.selected_page_ids.size() != 3 || sa_sel.selected_page_ids[1] != 12) {
+            return -23;
+        }
+        nexus::SpecAttnConfig sa_bad_cfg = sa_cfg;
+        sa_bad_cfg.retention_ratio = -0.5f;
+        if (sa_idx.select_draft_pages(0, 0, sa_blocks, sa_bad_cfg).selected_page_ids.size() != 3) {
+            return -23;
+        }
+
+        // Branching tree sibling acceptance across a KV block boundary (pos 15 -> pos 16)
+        nexus::ModelMetadata tmeta;
+        tmeta.vocab_size = 64;
+        tmeta.hidden_size = 32;
+        tmeta.intermediate_size = 64;
+        tmeta.num_hidden_layers = 1;
+        tmeta.num_attention_heads = 2;
+        tmeta.num_key_value_heads = 2;
+
+        auto kv_t = std::make_shared<nexus::PagedKVCacheManager>(16, 1, 2, 16);
+        auto kv_r = std::make_shared<nexus::PagedKVCacheManager>(16, 1, 2, 16);
+
+        nexus::TransformerEngine eng_r(nullptr, kv_r, tmeta);
+
+        // Make cand_tok an exact fixed point after default prefix 0..14 so sibling 1 accepts cleanly
+        auto probe_blks = kv_r->allocate_blocks(2, 700);
+        for (size_t p = 0; p < 15; ++p) {
+            eng_r.forward_token(1, p, probe_blks, 0.0f);
+        }
+        int32_t cand_tok = eng_r.forward_token(0, 15, probe_blks, 0.0f);
+        kv_r->release_blocks(probe_blks);
+        int32_t rej_tok = (cand_tok == 0) ? 1 : 0;
+
+        // Engines with identical rng(42) weights reading directly from default tables
+        nexus::TransformerEngine tree_e(nullptr, kv_t, tmeta);
+        nexus::TransformerEngine ref_e(nullptr, kv_r, tmeta);
+        const size_t H_dim = tree_e.get_hidden_size();
+        auto& emb_t = tree_e.get_default_embed_table();
+        auto& emb_r = ref_e.get_default_embed_table();
+        if (cand_tok > 0 && static_cast<size_t>(cand_tok) * H_dim + H_dim <= emb_t.size()) {
+            std::memcpy(emb_t.data() + static_cast<size_t>(cand_tok) * H_dim, emb_t.data(), H_dim * sizeof(float));
+            std::memcpy(emb_r.data() + static_cast<size_t>(cand_tok) * H_dim, emb_r.data(), H_dim * sizeof(float));
+        }
+
+        const size_t base_free = kv_t->get_free_blocks_count();
+        auto bt = kv_t->allocate_blocks(2, 701);
+        auto br = kv_r->allocate_blocks(1, 702);
+        for (size_t p = 0; p < 15; ++p) {
+            tree_e.forward_token(1, p, bt, 0.0f);
+            ref_e.forward_token(1, p, br, 0.0f);
+        }
+
+        nexus::EspCandidateTree sib_tree;
+        sib_tree.depth = 1;
+        sib_tree.width = 2;
+        sib_tree.verification_sequence = {rej_tok, cand_tok};
+        sib_tree.parent_indices = {SIZE_MAX, SIZE_MAX};
+
+        nexus::InferenceRequest tree_req;
+        tree_req.esp_mtp_enabled = true;
+        tree_req.esp_candidate_tree = std::make_shared<nexus::EspCandidateTree>(sib_tree);
+        nexus::SpeculativeVerifyResult vres;
+        {
+            nexus::EspContextGuard guard(&tree_e, &tree_req);
+            vres = tree_e.forward_speculative_verify(1, 15, {}, bt, 0.0f);
+        }
+        if (vres.num_accepted != 1 || vres.accepted_tokens != std::vector<int32_t>{cand_tok} ||
+            kv_t->get_free_blocks_count() != base_free - 1) {
+            kv_t->release_blocks(bt);
+            kv_r->release_blocks(br);
+            return -24;
+        }
+        ref_e.forward_token(cand_tok, 15, br, 0.0f);
+        nexus::KVBlock* b_t0 = kv_t->get_block(bt[0]);
+        nexus::KVBlock* b_r0 = kv_r->get_block(br[0]);
+        float kv_diff = 0.0f;
+        if (b_t0 && b_r0) {
+            for (size_t h = 0; h < 2; ++h) {
+                for (size_t d = 0; d < 16; ++d) {
+                    size_t idx = (h * nexus::BLOCK_SIZE * 16) + (15 * 16) + d;
+                    kv_diff = std::max(kv_diff, std::fabs(b_t0->key_data[idx] - b_r0->key_data[idx]));
+                    kv_diff = std::max(kv_diff, std::fabs(b_t0->value_data[idx] - b_r0->value_data[idx]));
+                }
+            }
+        }
+        kv_t->release_blocks({bt[0]});
+        kv_r->release_blocks(br);
+        if (!b_t0 || !b_r0 || kv_diff > 1e-4f) {
+            return -25;
+        }
+
+        // Verify nexus_step_speculative_verify does not leak KV blocks on rejection
+        NexusEngineHandle abi_eng = nexus_create_engine(8 * 1024 * 1024, 32 * 1024 * 1024, 8);
+        if (!abi_eng) return -26;
+        auto* internal_eng = static_cast<InternalEngine*>(abi_eng);
+        const size_t abi_free_before = internal_eng->kv_mgr->get_free_blocks_count();
+        int32_t abi_drafts[3] = {10, 20, 30};
+        int32_t abi_acc[3] = {0, 0, 0};
+        size_t abi_num = 0;
+        int32_t abi_corr = 0;
+        for (int iter = 0; iter < 12; ++iter) {
+            if (nexus_step_speculative_verify(abi_eng, 42, 5, abi_drafts, 3, abi_acc, &abi_num, &abi_corr) != 0) {
+                nexus_destroy_engine(abi_eng);
+                return -26;
+            }
+        }
+        const size_t abi_free_after = internal_eng->kv_mgr->get_free_blocks_count();
+        nexus_destroy_engine(abi_eng);
+        if (abi_free_after != abi_free_before) {
+            return -26;
         }
     }
 

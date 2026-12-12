@@ -1103,15 +1103,19 @@ FastMtpDraftResult TransformerEngine::predict_fast_mtp_draft(
 
     void* emb_raw = tier_mgr_ ? tier_mgr_->activate_parameter("token_embd.weight") : nullptr;
     if (!emb_raw && tier_mgr_) emb_raw = tier_mgr_->activate_parameter("token_embd");
+    if (!emb_raw && tier_mgr_) emb_raw = tier_mgr_->activate_parameter("model.embed_tokens.weight");
     TensorView* tv_emb = tier_mgr_ ? tier_mgr_->get_tensor_view("token_embd.weight") : nullptr;
     if (!tv_emb && tier_mgr_) tv_emb = tier_mgr_->get_tensor_view("token_embd");
+    if (!tv_emb && tier_mgr_) tv_emb = tier_mgr_->get_tensor_view("model.embed_tokens.weight");
     DataType dt_emb = tv_emb ? tv_emb->dtype : DataType::FP32;
     const void* emb_table = emb_raw ? emb_raw : (default_embed_table_.empty() ? nullptr : default_embed_table_.data());
 
     void* out_norm_raw = tier_mgr_ ? tier_mgr_->activate_parameter("output_norm") : nullptr;
     if (!out_norm_raw && tier_mgr_) out_norm_raw = tier_mgr_->activate_parameter("output_norm.weight");
+    if (!out_norm_raw && tier_mgr_) out_norm_raw = tier_mgr_->activate_parameter("model.norm.weight");
     TensorView* tv_out_norm = tier_mgr_ ? tier_mgr_->get_tensor_view("output_norm") : nullptr;
     if (!tv_out_norm && tier_mgr_) tv_out_norm = tier_mgr_->get_tensor_view("output_norm.weight");
+    if (!tv_out_norm && tier_mgr_) tv_out_norm = tier_mgr_->get_tensor_view("model.norm.weight");
     const void* out_norm = out_norm_raw ? out_norm_raw : default_out_norm_.data();
     DataType dt_out_norm = tv_out_norm ? tv_out_norm->dtype : DataType::FP32;
 
@@ -1119,6 +1123,9 @@ FastMtpDraftResult TransformerEngine::predict_fast_mtp_draft(
     std::vector<float> mtp_logits(vocab_size_, 0.0f);
 
     int32_t prev_tok = current_token;
+    const float safe_beta = (std::isfinite(fast_mtp_config_.decay_beta) && fast_mtp_config_.decay_beta >= 0.0f)
+        ? fast_mtp_config_.decay_beta
+        : 0.0f;
     float beta_pow = 1.0f;
 
     for (size_t k = 0; k < num_draft_tokens; ++k) {
@@ -1182,7 +1189,8 @@ FastMtpDraftResult TransformerEngine::predict_fast_mtp_draft(
             : 0.0f;
         float weighted_conf = p_top1 * beta_pow;
 
-        if (fast_mtp_config_.min_step_confidence > 0.0f
+        if (std::isfinite(fast_mtp_config_.min_step_confidence)
+            && fast_mtp_config_.min_step_confidence > 0.0f
             && weighted_conf < fast_mtp_config_.min_step_confidence) {
             break;
         }
@@ -1190,7 +1198,7 @@ FastMtpDraftResult TransformerEngine::predict_fast_mtp_draft(
         out.tokens.push_back(pred);
         out.step_confidences.push_back(weighted_conf);
         prev_tok = pred;
-        beta_pow *= fast_mtp_config_.decay_beta;
+        beta_pow *= safe_beta;
     }
 
     return out;
@@ -1481,9 +1489,11 @@ SpeculativeVerifyResult TransformerEngine::evaluate_tree_acceptance(
         ChainEval ce;
         ce.leaf_idx = leaf;
 
-        // Trace path from leaf up to root
+        // Trace path from leaf up to root with cycle guard
         size_t curr = leaf;
-        while (curr != SIZE_MAX && curr < S) {
+        std::vector<uint8_t> visited(S, 0);
+        while (curr != SIZE_MAX && curr < S && !visited[curr]) {
+            visited[curr] = 1;
             ce.path.push_back(curr);
             if (curr < pidx.size() && pidx[curr] != curr && pidx[curr] != SIZE_MAX) {
                 curr = pidx[curr];
@@ -1577,8 +1587,36 @@ SpeculativeVerifyResult TransformerEngine::forward_batched_tree_verify(
     // Verification KV occupies contiguous positions prefix_len .. prefix_len + S - 1
     size_t prefix_len = position;
 
-    // 1. Build tree attention mask [S x S]
+    // 1. Build tree attention mask [S x S] and logical tree depths (cycle-guarded)
     std::vector<uint8_t> tree_mask_matrix = build_tree_attention_mask(S, pidx);
+    std::vector<size_t> node_depth(S, 0);
+    std::vector<uint8_t> depth_done(S, 0);
+    for (size_t i = 0; i < S; ++i) {
+        std::vector<size_t> chain;
+        std::vector<uint8_t> seen(S, 0);
+        size_t cur = i;
+        while (cur < S && !depth_done[cur] && !seen[cur]) {
+            seen[cur] = 1;
+            chain.push_back(cur);
+            size_t p = (cur < pidx.size()) ? pidx[cur] : SIZE_MAX;
+            if (p == SIZE_MAX || p == cur || p >= S) break;
+            cur = p;
+        }
+        size_t cur_d = (cur < S && depth_done[cur]) ? node_depth[cur] : 0;
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+            size_t idx = *it;
+            size_t p = (idx < pidx.size()) ? pidx[idx] : SIZE_MAX;
+            if (p != SIZE_MAX && p < S && depth_done[p]) {
+                node_depth[idx] = node_depth[p] + 1;
+            } else if (it == chain.rbegin()) {
+                node_depth[idx] = 0;
+            } else {
+                node_depth[idx] = cur_d + 1;
+            }
+            cur_d = node_depth[idx];
+            depth_done[idx] = 1;
+        }
+    }
 
     // 2. Batched forward evaluation over verification_sequence: Target model runs ONCE per verify
     std::vector<std::vector<float>> target_logits_per_pos(S, std::vector<float>(vocab_size_, 0.0f));
@@ -1617,8 +1655,9 @@ SpeculativeVerifyResult TransformerEngine::forward_batched_tree_verify(
                                                 tokens_act_norm[i].data(), tokens_act_v[i].data(),
                                                 num_kv_heads_ * head_dim_, hidden_size_);
 
+            size_t rope_pos = prefix_len + node_depth[i];
             TransformerOps::rope(tokens_act_q[i].data(), tokens_act_k[i].data(), head_dim_, num_heads_, num_kv_heads_,
-                                 token_pos, metadata_.rope_theta);
+                                 rope_pos, metadata_.rope_theta);
 
             // TurboQuant Post-RoPE Quantization (Paper #3, arXiv:2504.19874)
             // Packed keys are POST-RoPE and representation-compatible with blk->key_data.
@@ -1759,25 +1798,166 @@ SpeculativeVerifyResult TransformerEngine::forward_batched_tree_verify(
     // 3. Acceptance: find best root-to-leaf chain
     res = evaluate_tree_acceptance(tree, target_logits_per_pos, temperature);
 
-    // 4. KV Cache Rollback:
-    // Verification KV occupies contiguous positions prefix_len .. prefix_len + S - 1.
-    // On rejection (or partial acceptance), truncate past accepted tokens:
-    // rollback_sequence(block_table, prefix_len + res.num_accepted, seq_owner).
-    //
-    // WHY CONTIGUOUS TRUNCATION IS VALID DESPITE TREE SEMANTICS:
-    // Because BFS level-order exploration places earlier tree levels (including the
-    // accepted prefix of the winning chain) at the lowest sequence indices starting at
-    // prefix_len, all accepted tokens occupy positions [prefix_len .. prefix_len + res.num_accepted - 1].
-    // Rejected candidate tokens, rejected sibling branches, and unaccepted leaves strictly
-    // reside at positions >= prefix_len + res.num_accepted. Therefore, truncating the sequence
-    // contiguously at prefix_len + res.num_accepted cleanly preserves every accepted KV vector
-    // while freeing all discarded sibling and downstream candidate KV blocks wholesale back
-    // to the manager's free block pool without holes or fragmentation.
+    // 4. Branch KV Compaction + Cache Rollback:
+    // Verification KV occupies temporary slots prefix_len .. prefix_len + S - 1.
+    // For branching trees, accepted nodes along the winning path (accepted_indices) may be
+    // non-contiguous (skipping rejected siblings). Compact winning K/V slots (including
+    // TurboQuant packed K and TriAttention metadata) into [prefix_len .. prefix_len + res.num_accepted - 1]
+    // before truncating/freeing excess blocks via rollback_sequence.
+    std::vector<size_t> accepted_indices;
+    if (res.num_accepted > 0 && res.tree_path_index < S) {
+        std::vector<size_t> win_path;
+        std::vector<uint8_t> path_seen(S, 0);
+        size_t cur = res.tree_path_index;
+        while (cur != SIZE_MAX && cur < S && !path_seen[cur]) {
+            path_seen[cur] = 1;
+            win_path.push_back(cur);
+            if (cur < pidx.size() && pidx[cur] != cur && pidx[cur] != SIZE_MAX) {
+                cur = pidx[cur];
+            } else {
+                break;
+            }
+        }
+        std::reverse(win_path.begin(), win_path.end());
+        size_t keep = std::min(res.num_accepted, win_path.size());
+        accepted_indices.assign(win_path.begin(), win_path.begin() + keep);
+    }
+
+    bool needs_compaction = false;
+    for (size_t k = 0; k < accepted_indices.size(); ++k) {
+        if (accepted_indices[k] != k) {
+            needs_compaction = true;
+            break;
+        }
+    }
+
     if (kv_mgr_ && !block_table.empty()) {
+        if (needs_compaction) {
+            const size_t keep_n = accepted_indices.size();
+            const size_t kv_dim = num_kv_heads_ * head_dim_;
+            const size_t stride = num_kv_heads_ * BLOCK_SIZE * head_dim_;
+            const size_t packed_stride = (head_dim_ == 128)
+                ? sizeof(TurboQuantTokenVector128)
+                : ((head_dim_ == 64) ? sizeof(TurboQuantTokenVector64) : 0);
+
+            std::vector<float> tmp_k(keep_n * kv_dim, 0.0f);
+            std::vector<float> tmp_v(keep_n * kv_dim, 0.0f);
+            std::vector<uint8_t> has_k(keep_n, 0);
+            std::vector<uint8_t> has_v(keep_n, 0);
+            std::vector<uint8_t> tmp_tq(packed_stride > 0 ? (keep_n * num_kv_heads_ * packed_stride) : 0, 0);
+            std::vector<uint8_t> has_tq(keep_n, 0);
+            std::vector<float> tmp_tri_norms(keep_n * num_kv_heads_, 0.0f);
+            std::vector<uint16_t> tmp_tri_cos(keep_n * num_kv_heads_, 0);
+            std::vector<uint8_t> has_tri(keep_n, 0);
+
+            for (size_t l = 0; l < num_layers_; ++l) {
+                std::fill(has_k.begin(), has_k.end(), 0);
+                std::fill(has_v.begin(), has_v.end(), 0);
+                std::fill(has_tq.begin(), has_tq.end(), 0);
+                std::fill(has_tri.begin(), has_tri.end(), 0);
+
+                for (size_t k = 0; k < keep_n; ++k) {
+                    size_t src_pos = prefix_len + accepted_indices[k];
+                    size_t src_blk_idx = src_pos / BLOCK_SIZE;
+                    size_t src_slot = src_pos % BLOCK_SIZE;
+                    if (src_blk_idx >= block_table.size()) continue;
+                    KVBlock* src_blk = kv_mgr_->get_block(block_table[src_blk_idx]);
+                    if (!src_blk) continue;
+
+                    if (!src_blk->is_compact_mode && src_blk->key_data) {
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            const float* ks = src_blk->key_data + (l * stride) + (h * BLOCK_SIZE * head_dim_) + (src_slot * head_dim_);
+                            std::memcpy(&tmp_k[k * kv_dim + h * head_dim_], ks, head_dim_ * sizeof(float));
+                        }
+                        has_k[k] = 1;
+                    }
+                    if (src_blk->value_data) {
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            const float* vs = src_blk->value_data + (l * stride) + (h * BLOCK_SIZE * head_dim_) + (src_slot * head_dim_);
+                            std::memcpy(&tmp_v[k * kv_dim + h * head_dim_], vs, head_dim_ * sizeof(float));
+                        }
+                        has_v[k] = 1;
+                    }
+                    if (packed_stride > 0 && src_blk->kv_quant_version == 1) {
+                        bool all_tq = true;
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            const uint8_t* tqs = src_blk->get_turboquant_key(l, h, src_slot, num_kv_heads_, head_dim_);
+                            if (!tqs) {
+                                all_tq = false;
+                                break;
+                            }
+                            std::memcpy(&tmp_tq[(k * num_kv_heads_ + h) * packed_stride], tqs, packed_stride);
+                        }
+                        if (all_tq) has_tq[k] = 1;
+                    }
+                    size_t tri_base = l * num_kv_heads_;
+                    if (src_blk->tri_meta_.size() >= tri_base + num_kv_heads_) {
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            tmp_tri_norms[k * num_kv_heads_ + h] = src_blk->tri_meta_[tri_base + h].token_norms[src_slot];
+                            tmp_tri_cos[k * num_kv_heads_ + h] = src_blk->tri_meta_[tri_base + h].center_cosines[src_slot];
+                        }
+                        has_tri[k] = 1;
+                    }
+                }
+
+                for (size_t k = 0; k < keep_n; ++k) {
+                    size_t dst_pos = prefix_len + k;
+                    size_t dst_blk_idx = dst_pos / BLOCK_SIZE;
+                    size_t dst_slot = dst_pos % BLOCK_SIZE;
+                    if (dst_blk_idx >= block_table.size()) continue;
+                    KVBlock* dst_blk = kv_mgr_->get_block(block_table[dst_blk_idx]);
+                    if (!dst_blk) continue;
+                    assert(dst_blk->ref_count <= 1 && "KVBlock compaction violated shared-block safety invariant: block is shared (ref_count > 1)");
+
+                    if (has_k[k] && !dst_blk->is_compact_mode && dst_blk->key_data) {
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            float* kd = dst_blk->key_data + (l * stride) + (h * BLOCK_SIZE * head_dim_) + (dst_slot * head_dim_);
+                            std::memcpy(kd, &tmp_k[k * kv_dim + h * head_dim_], head_dim_ * sizeof(float));
+                        }
+                    }
+                    if (has_v[k] && dst_blk->value_data) {
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            float* vd = dst_blk->value_data + (l * stride) + (h * BLOCK_SIZE * head_dim_) + (dst_slot * head_dim_);
+                            std::memcpy(vd, &tmp_v[k * kv_dim + h * head_dim_], head_dim_ * sizeof(float));
+                        }
+                    }
+                    if (has_tq[k] && packed_stride > 0 && dst_blk->kv_quant_version == 1 && dst_blk->turboquant_data) {
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            size_t vec_idx = (l * num_kv_heads_ * BLOCK_SIZE) + (h * BLOCK_SIZE) + dst_slot;
+                            size_t offset = vec_idx * packed_stride;
+                            if (offset + packed_stride <= dst_blk->turboquant_storage.size()) {
+                                std::memcpy(dst_blk->turboquant_data + offset, &tmp_tq[(k * num_kv_heads_ + h) * packed_stride], packed_stride);
+                            }
+                        }
+                    }
+                    size_t tri_base = l * num_kv_heads_;
+                    if (has_tri[k] && dst_blk->tri_meta_.size() >= tri_base + num_kv_heads_) {
+                        for (size_t h = 0; h < num_kv_heads_; ++h) {
+                            dst_blk->tri_meta_[tri_base + h].token_norms[dst_slot] = tmp_tri_norms[k * num_kv_heads_ + h];
+                            dst_blk->tri_meta_[tri_base + h].center_cosines[dst_slot] = tmp_tri_cos[k * num_kv_heads_ + h];
+                        }
+                    }
+                }
+            }
+        }
+
         KVBlock* first_blk = kv_mgr_->get_block(block_table[0]);
         uint64_t seq_owner = first_blk ? first_blk->owner_id : 1;
         if (seq_owner != 0) {
             kv_mgr_->rollback_sequence(block_table, prefix_len + res.num_accepted, seq_owner);
+        }
+
+        if (needs_compaction && !accepted_indices.empty()) {
+            size_t first_dst_blk = prefix_len / BLOCK_SIZE;
+            size_t last_dst_blk = (prefix_len + accepted_indices.size() - 1) / BLOCK_SIZE;
+            for (size_t b = first_dst_blk; b <= last_dst_blk && b < block_table.size(); ++b) {
+                KVBlock* blk = kv_mgr_->get_block(block_table[b]);
+                if (blk) {
+                    for (size_t l = 0; l < num_layers_; ++l) {
+                        blk->update_centroid(l, num_kv_heads_, head_dim_);
+                    }
+                }
+            }
         }
     }
 
