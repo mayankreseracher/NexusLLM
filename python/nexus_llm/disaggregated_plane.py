@@ -456,3 +456,22 @@ class LayerwiseCpuGpuScheduler:
                 on_gpu.append(False)
         return on_gpu
 
+
+
+class UncertaintyOffloadConfig:
+    def __init__(self, enabled: bool = False, uncertainty_threshold: float = 0.7):
+        self.enabled = enabled
+        self.uncertainty_threshold = uncertainty_threshold
+
+
+class UncertaintyOffloader:
+    """Accuracy-delay trade-off via token uncertainty: uncertain tokens stay
+    on the accurate (local) path, confident tokens take the fast path (Sec. 3)."""
+    def __init__(self, cfg: UncertaintyOffloadConfig | None = None):
+        self.cfg = cfg or UncertaintyOffloadConfig()
+
+    def local_mask(self, uncertainties: List[float]) -> List[bool] | None:
+        if not self.cfg.enabled:
+            return None
+        return [u >= self.cfg.uncertainty_threshold for u in uncertainties]
+
