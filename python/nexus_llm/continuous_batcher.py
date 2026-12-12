@@ -526,3 +526,32 @@ class ColdStartWarmupPlanner:
             return 1.0
         return max(0.0, min(1.0, loaded_bytes / total_bytes))
 
+
+
+class ThoughtGraphConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class ThoughtGraphTraverser:
+    """Test-time thought-graph traversal: greedily expand the highest-scoring
+    frontier node (best-first search) up to the node budget (Sec. 3)."""
+    def __init__(self, cfg: ThoughtGraphConfig | None = None):
+        self.cfg = cfg or ThoughtGraphConfig()
+
+    def traverse(self, children: Dict[str, List[str]], scores: Dict[str, float], root: str, budget: int) -> List[str] | None:
+        if not self.cfg.enabled:
+            return None
+        visited = [root]
+        frontier = list(children.get(root, []))
+        seen = {root}
+        while frontier and len(visited) < budget:
+            frontier.sort(key=lambda n: (-scores.get(n, 0.0), n))
+            nxt = frontier.pop(0)
+            if nxt in seen:
+                continue
+            seen.add(nxt)
+            visited.append(nxt)
+            frontier.extend(children.get(nxt, []))
+        return visited
+
