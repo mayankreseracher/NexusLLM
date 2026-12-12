@@ -1,16 +1,102 @@
 #include "moe_router.hpp"
-#include <numeric>
-#include <iostream>
 #include <algorithm>
 #include <cmath>
+#include <iostream>
+#include <limits>
+#include <numeric>
 
 namespace nexus {
+
+namespace {
+
+void select_and_renormalize_topk(const std::vector<float>& scores,
+                                 uint32_t top_k,
+                                 MoERoutingDecision& decision) {
+    const uint32_t n = static_cast<uint32_t>(scores.size());
+    const uint32_t k_eff = std::min(top_k, n);
+    if (k_eff == 0) {
+        decision.selected_expert_ids.clear();
+        decision.routing_weights.clear();
+        return;
+    }
+
+    std::vector<uint32_t> indices(n);
+    for (uint32_t i = 0; i < n; ++i) indices[i] = i;
+    std::stable_sort(indices.begin(), indices.end(), [&](uint32_t a, uint32_t b) {
+        const float sa = scores[a];
+        const float sb = scores[b];
+        const bool fa = std::isfinite(sa);
+        const bool fb = std::isfinite(sb);
+        if (fa != fb) return fa; // finite scores always precede non-finite
+        if (!fa && !fb) return false;
+        return sa > sb;
+    });
+
+    decision.selected_expert_ids.resize(k_eff);
+    decision.routing_weights.resize(k_eff);
+
+    float sum_top = 0.0f;
+    for (uint32_t k = 0; k < k_eff; ++k) {
+        uint32_t exp_id = indices[k];
+        decision.selected_expert_ids[k] = exp_id;
+        if (std::isfinite(scores[exp_id])) {
+            sum_top += scores[exp_id];
+        }
+    }
+
+    if (sum_top <= 0.0f || !std::isfinite(sum_top)) {
+        const float uniform_w = 1.0f / static_cast<float>(k_eff);
+        for (uint32_t k = 0; k < k_eff; ++k) {
+            decision.routing_weights[k] = uniform_w;
+        }
+    } else {
+        for (uint32_t k = 0; k < k_eff; ++k) {
+            decision.routing_weights[k] = scores[decision.selected_expert_ids[k]] / sum_top;
+        }
+    }
+}
+
+void compute_softmax(const float* logits, uint32_t n, std::vector<float>& probs) {
+    probs.resize(n);
+    float max_logit = -std::numeric_limits<float>::infinity();
+    for (uint32_t e = 0; e < n; ++e) {
+        if (std::isfinite(logits[e]) && logits[e] > max_logit) {
+            max_logit = logits[e];
+        }
+    }
+    if (!std::isfinite(max_logit)) {
+        const float uniform_p = 1.0f / static_cast<float>(n);
+        std::fill(probs.begin(), probs.end(), uniform_p);
+        return;
+    }
+
+    float sum_exp = 0.0f;
+    for (uint32_t e = 0; e < n; ++e) {
+        float val = std::isfinite(logits[e]) ? std::exp(logits[e] - max_logit) : 0.0f;
+        probs[e] = val;
+        sum_exp += val;
+    }
+    if (sum_exp <= 0.0f || !std::isfinite(sum_exp)) {
+        const float uniform_p = 1.0f / static_cast<float>(n);
+        std::fill(probs.begin(), probs.end(), uniform_p);
+    } else {
+        const float inv_sum = 1.0f / sum_exp;
+        for (uint32_t e = 0; e < n; ++e) {
+            probs[e] *= inv_sum;
+        }
+    }
+}
+
+} // namespace
 
 MoEExpertRouter::MoEExpertRouter(uint32_t num_experts, uint32_t top_k, std::shared_ptr<MemoryTierManager> tier_mgr)
     : num_experts_(num_experts), top_k_(top_k), tier_mgr_(tier_mgr) {}
 
 MoERoutingDecision MoEExpertRouter::route_token(const float* x, const float* W_r, size_t d_model) {
     MoERoutingDecision decision;
+    if (num_experts_ == 0 || !x || !W_r || d_model == 0) {
+        return decision;
+    }
     decision.raw_logits.resize(num_experts_);
 
     // 1. Logits = W_r @ x
@@ -24,46 +110,19 @@ MoERoutingDecision MoEExpertRouter::route_token(const float* x, const float* W_r
     }
 
     // 2. Softmax across all num_experts_ (Convention C1)
-    float max_logit = *std::max_element(decision.raw_logits.begin(), decision.raw_logits.end());
-    std::vector<float> exp_logits(num_experts_);
-    float sum_exp = 0.0f;
-    for (uint32_t e = 0; e < num_experts_; ++e) {
-        exp_logits[e] = std::exp(decision.raw_logits[e] - max_logit);
-        sum_exp += exp_logits[e];
-    }
-    std::vector<float> probs(num_experts_);
-    for (uint32_t e = 0; e < num_experts_; ++e) {
-        probs[e] = exp_logits[e] / sum_exp;
-    }
+    std::vector<float> probs;
+    compute_softmax(decision.raw_logits.data(), num_experts_, probs);
 
-    // 3. Top-k selection by probability value
-    // Ties broken by lowest index first (stable sort matching torch.topk)
-    std::vector<uint32_t> indices(num_experts_);
-    for (uint32_t i = 0; i < num_experts_; ++i) indices[i] = i;
-    std::stable_sort(indices.begin(), indices.end(), [&](uint32_t a, uint32_t b) {
-        return probs[a] > probs[b];
-    });
-
-    decision.selected_expert_ids.resize(top_k_);
-    decision.routing_weights.resize(top_k_);
-
-    // 4. Renormalize top-k probabilities (Convention C4)
-    float sum_top = 0.0f;
-    for (uint32_t k = 0; k < top_k_; ++k) {
-        uint32_t exp_id = indices[k];
-        decision.selected_expert_ids[k] = exp_id;
-        sum_top += probs[exp_id];
-    }
-
-    for (uint32_t k = 0; k < top_k_; ++k) {
-        decision.routing_weights[k] = probs[decision.selected_expert_ids[k]] / sum_top;
-    }
-
+    // 3-4. Top-k selection & renormalization (Convention C4)
+    select_and_renormalize_topk(probs, top_k_, decision);
     return decision;
 }
 
 MoERoutingDecision MoEExpertRouter::route_token_sigmoid(const float* x, const float* W_r, size_t d_model) {
     MoERoutingDecision decision;
+    if (num_experts_ == 0 || !x || !W_r || d_model == 0) {
+        return decision;
+    }
     decision.raw_logits.resize(num_experts_);
     std::vector<float> sig_scores(num_experts_);
 
@@ -74,83 +133,66 @@ MoERoutingDecision MoEExpertRouter::route_token_sigmoid(const float* x, const fl
             sum += row[c] * x[c];
         }
         decision.raw_logits[e] = sum;
-        sig_scores[e] = 1.0f / (1.0f + std::exp(-sum));
+        sig_scores[e] = std::isfinite(sum) ? (1.0f / (1.0f + std::exp(-sum))) : 0.0f;
     }
 
-    std::vector<uint32_t> indices(num_experts_);
-    for (uint32_t i = 0; i < num_experts_; ++i) indices[i] = i;
-    std::stable_sort(indices.begin(), indices.end(), [&](uint32_t a, uint32_t b) {
-        return sig_scores[a] > sig_scores[b];
-    });
-
-    decision.selected_expert_ids.resize(top_k_);
-    decision.routing_weights.resize(top_k_);
-
-    float sum_top = 0.0f;
-    for (uint32_t k = 0; k < top_k_; ++k) {
-        uint32_t exp_id = indices[k];
-        decision.selected_expert_ids[k] = exp_id;
-        sum_top += sig_scores[exp_id];
-    }
-
-    for (uint32_t k = 0; k < top_k_; ++k) {
-        decision.routing_weights[k] = sig_scores[decision.selected_expert_ids[k]] / sum_top;
-    }
-
+    select_and_renormalize_topk(sig_scores, top_k_, decision);
     return decision;
 }
 
 std::vector<MoERoutingDecision> MoEExpertRouter::route_tokens(const float* gate_logits, size_t batch_size) {
+    if (num_experts_ == 0 || !gate_logits || batch_size == 0) {
+        return {};
+    }
     std::vector<MoERoutingDecision> decisions(batch_size);
+    std::vector<float> probs;
 
     for (size_t b = 0; b < batch_size; ++b) {
         const float* logits = gate_logits + (b * num_experts_);
         decisions[b].raw_logits.assign(logits, logits + num_experts_);
-
-        // Softmax across all experts
-        float max_logit = *std::max_element(logits, logits + num_experts_);
-        std::vector<float> probs(num_experts_);
-        float sum_exp = 0.0f;
-        for (uint32_t e = 0; e < num_experts_; ++e) {
-            probs[e] = std::exp(logits[e] - max_logit);
-            sum_exp += probs[e];
-        }
-        for (uint32_t e = 0; e < num_experts_; ++e) {
-            probs[e] /= sum_exp;
-        }
-
-        std::vector<uint32_t> indices(num_experts_);
-        for (uint32_t i = 0; i < num_experts_; ++i) indices[i] = i;
-        std::stable_sort(indices.begin(), indices.end(), [&](uint32_t i1, uint32_t i2) {
-            return probs[i1] > probs[i2];
-        });
-
-        decisions[b].selected_expert_ids.resize(top_k_);
-        decisions[b].routing_weights.resize(top_k_);
-
-        float sum_top = 0.0f;
-        for (size_t k = 0; k < top_k_; ++k) {
-            uint32_t exp_id = indices[k];
-            decisions[b].selected_expert_ids[k] = exp_id;
-            sum_top += probs[exp_id];
-        }
-
-        for (size_t k = 0; k < top_k_; ++k) {
-            decisions[b].routing_weights[k] = probs[decisions[b].selected_expert_ids[k]] / sum_top;
-        }
+        compute_softmax(logits, num_experts_, probs);
+        select_and_renormalize_topk(probs, top_k_, decisions[b]);
     }
 
     return decisions;
 }
 
 NexusStatus MoEExpertRouter::ensure_active_experts(uint32_t layer_idx, const std::vector<uint32_t>& active_expert_ids) {
-    if (!tier_mgr_) return NexusStatus::SUCCESS;
+    for (uint32_t expert_id : active_expert_ids) {
+        if (expert_id >= num_experts_) {
+            return NexusStatus::ERROR_INVALID_ARGUMENT;
+        }
+    }
+
+    std::unordered_set<uint32_t> next_active(active_expert_ids.begin(), active_expert_ids.end());
+    if (!tier_mgr_) {
+        currently_active_experts_ = std::move(next_active);
+        return NexusStatus::SUCCESS;
+    }
+
+    // Evict/deactivate stale experts no longer in the active working set
+    for (uint32_t old_id : currently_active_experts_) {
+        if (next_active.find(old_id) == next_active.end()) {
+            std::string old_prefix = "layers." + std::to_string(layer_idx) + ".experts." + std::to_string(old_id);
+            tier_mgr_->deactivate_parameter(old_prefix + ".gate_proj.weight");
+            tier_mgr_->deactivate_parameter(old_prefix + ".up_proj.weight");
+            tier_mgr_->deactivate_parameter(old_prefix + ".down_proj.weight");
+        }
+    }
+
     for (uint32_t expert_id : active_expert_ids) {
         std::string expert_prefix = "layers." + std::to_string(layer_idx) + ".experts." + std::to_string(expert_id);
-        tier_mgr_->activate_parameter(expert_prefix + ".gate_proj.weight");
-        tier_mgr_->activate_parameter(expert_prefix + ".up_proj.weight");
-        tier_mgr_->activate_parameter(expert_prefix + ".down_proj.weight");
+        const char* suffixes[3] = {".gate_proj.weight", ".up_proj.weight", ".down_proj.weight"};
+        for (const char* sfx : suffixes) {
+            std::string param_name = expert_prefix + sfx;
+            if (!tier_mgr_->activate_parameter(param_name)) {
+                return tier_mgr_->get_tensor_view(param_name)
+                    ? NexusStatus::ERROR_OUT_OF_TIER0_MEMORY
+                    : NexusStatus::ERROR_TENSOR_NOT_FOUND;
+            }
+        }
     }
+    currently_active_experts_ = std::move(next_active);
     return NexusStatus::SUCCESS;
 }
 

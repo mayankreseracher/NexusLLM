@@ -11,6 +11,7 @@
 #include "nexus_backend.hpp"
 #include "partition_manager.hpp"
 #include "spec_attn.hpp"
+#include "moe_router.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -773,6 +774,39 @@ NEXUS_API int32_t nexus_verify_partition_and_bucketed_lru(void) {
         nexus_destroy_engine(abi_eng);
         if (abi_free_after != abi_free_before) {
             return -26;
+        }
+    }
+
+    // Test 10: Bucket 4 audit — MoEExpertRouter top-k bounds, NaN/zero-sum stability,
+    // and expert activation/deactivation under Tier 0 memory pressure.
+    // Failure codes continue from -27.
+    {
+        // 10a: top_k > num_experts must clamp safely; route_token_sigmoid with -100 logits must not produce NaN
+        nexus::MoEExpertRouter clamped_router(4, 8);
+        std::vector<float> x_vec(4, 1.0f);
+        std::vector<float> W_neg(4 * 4, -25.0f); // dot = -100 -> sigmoid ~ 0
+        auto sig_dec = clamped_router.route_token_sigmoid(x_vec.data(), W_neg.data(), 4);
+        if (sig_dec.selected_expert_ids.size() != 4 || sig_dec.routing_weights.size() != 4) {
+            return -27;
+        }
+        for (float w : sig_dec.routing_weights) {
+            if (!std::isfinite(w)) return -27;
+        }
+
+        // 10b: ensure_active_experts must reject out-of-range expert_id and missing/OOM parameters
+        auto moe_tier = std::make_shared<nexus::MemoryTierManager>(64 * 1024, 256 * 1024);
+        nexus::MoEExpertRouter tier_router(4, 2, moe_tier);
+        if (tier_router.ensure_active_experts(0, {99}) == nexus::NexusStatus::SUCCESS) {
+            return -28;
+        }
+        if (tier_router.ensure_active_experts(0, {0}) == nexus::NexusStatus::SUCCESS) {
+            return -28;
+        }
+
+        // 10c: nullptr / zero-dim guard must return empty decision safely
+        auto null_dec = clamped_router.route_token(nullptr, W_neg.data(), 4);
+        if (!null_dec.selected_expert_ids.empty()) {
+            return -29;
         }
     }
 
