@@ -677,4 +677,29 @@ std::vector<size_t> ahakv_select_retained(
     const AhaKVConfig& cfg
 );
 
+// Mell (arXiv:2501.06709, manifest id 12, Bucket 1):
+// Multi-GPU KV cache load balancing and migration (Sec. 3).
+struct MellConfig {
+    bool enabled = false;        // Default-off
+    size_t num_gpus = 4;         // Number of GPUs
+    size_t blocks_per_gpu = 64;  // KV block capacity per GPU
+};
+
+class MellKVBalancer {
+public:
+    explicit MellKVBalancer(const MellConfig& cfg = MellConfig{});
+
+    // Allocate `num_blocks` on the least-loaded GPU; returns GPU index or -1.
+    int allocate_on_least_loaded(size_t num_blocks);
+
+    // Migrate `num_blocks` from `src_gpu` to `dst_gpu` if feasible.
+    bool migrate_blocks(size_t src_gpu, size_t dst_gpu, size_t num_blocks);
+
+    size_t used_blocks(size_t gpu_idx) const;
+
+private:
+    MellConfig cfg_;
+    std::vector<size_t> used_;
+};
+
 } // namespace nexus

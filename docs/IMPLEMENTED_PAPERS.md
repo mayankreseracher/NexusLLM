@@ -52,5 +52,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 161 | Conveyor: Efficient Tool-aware LLM Serving with Tool Partial Execution | [2406.00059](https://arxiv.org/abs/2406.00059) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_conveyor_scheduler.py` | full |
 | 28 | AhaKV: Adaptive Holistic Attention-Driven KV Cache Eviction for Efficient Inference of Large Language Models | [2506.03762](https://arxiv.org/abs/2506.03762) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_ahakv_eviction.cpp` | full |
 | 174 | TimelyLLM: Segmented LLM Serving System for Time-sensitive Robotic Applications | [2412.18695](https://arxiv.org/abs/2412.18695) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_timelyllm_scheduler.py` | full |
+| 12 | Mell: Memory-Efficient Large Language Model Serving via Multi-GPU KV Cache Management | [2501.06709](https://arxiv.org/abs/2501.06709) | 1 | `paged_cache` | `include/paged_cache.hpp`, `src/paged_cache.cpp` | `tests/test_mell_balancer.cpp` | full |
 
-manifest papers implemented: 48 / 200
+manifest papers implemented: 49 / 200

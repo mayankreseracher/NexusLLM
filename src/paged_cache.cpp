@@ -1155,4 +1155,46 @@ std::vector<size_t> ahakv_select_retained(
     return out;
 }
 
+// ============================================================================
+// Mell (arXiv:2501.06709, manifest id 12, Bucket 1):
+// Multi-GPU KV cache load balancing and migration (Sec. 3).
+// ============================================================================
+MellKVBalancer::MellKVBalancer(const MellConfig& cfg)
+    : cfg_(cfg), used_(cfg.num_gpus, 0) {}
+
+int MellKVBalancer::allocate_on_least_loaded(size_t num_blocks) {
+    if (!cfg_.enabled || cfg_.num_gpus == 0 || num_blocks == 0) {
+        return -1;
+    }
+    size_t best_gpu = 0;
+    size_t min_used = used_[0];
+    for (size_t g = 1; g < cfg_.num_gpus; ++g) {
+        if (used_[g] < min_used) {
+            min_used = used_[g];
+            best_gpu = g;
+        }
+    }
+    if (used_[best_gpu] + num_blocks > cfg_.blocks_per_gpu) {
+        return -1;
+    }
+    used_[best_gpu] += num_blocks;
+    return static_cast<int>(best_gpu);
+}
+
+bool MellKVBalancer::migrate_blocks(size_t src_gpu, size_t dst_gpu, size_t num_blocks) {
+    if (!cfg_.enabled || src_gpu >= cfg_.num_gpus || dst_gpu >= cfg_.num_gpus || src_gpu == dst_gpu) {
+        return false;
+    }
+    if (used_[src_gpu] < num_blocks || used_[dst_gpu] + num_blocks > cfg_.blocks_per_gpu) {
+        return false;
+    }
+    used_[src_gpu] -= num_blocks;
+    used_[dst_gpu] += num_blocks;
+    return true;
+}
+
+size_t MellKVBalancer::used_blocks(size_t gpu_idx) const {
+    return (gpu_idx < used_.size()) ? used_[gpu_idx] : 0;
+}
+
 } // namespace nexus
