@@ -239,4 +239,20 @@ std::string sf_mamba_select_direction(
     const SfMambaConfig& cfg
 );
 
+
+// Mamba-FSCIL: Selective SSM for Few-Shot Class-Incremental Learning
+// (arXiv:2407.06136, manifest id 152, Bucket 6):
+// Prototype classification over SSM embeddings: predict the class whose
+// prototype has maximal cosine similarity with the query (Sec. 3).
+struct FscilConfig {
+    bool enabled = false;  // Default-off
+};
+
+int fscil_predict_prototype(
+    const std::vector<float>& query,
+    const std::vector<float>& prototypes,  // [num_classes x dim]
+    size_t dim,
+    const FscilConfig& cfg
+);
+
 } // namespace nexus

@@ -440,4 +440,34 @@ std::string sf_mamba_select_direction(
     return "FORWARD";
 }
 
+
+// ============================================================================
+// Mamba-FSCIL Prototype Classification (arXiv:2407.06136, id 152, Bucket 6)
+// ============================================================================
+int fscil_predict_prototype(
+    const std::vector<float>& query,
+    const std::vector<float>& prototypes,
+    size_t dim,
+    const FscilConfig& cfg
+) {
+    if (!cfg.enabled || dim == 0 || query.size() != dim || prototypes.empty() || prototypes.size() % dim != 0) return -1;
+    const size_t n_cls = prototypes.size() / dim;
+    double nq = 0.0;
+    for (float v : query) nq += static_cast<double>(v) * v;
+    if (nq <= 0.0) return -1;
+    int best = -1;
+    double best_cos = -2.0;
+    for (size_t c = 0; c < n_cls; ++c) {
+        double dot = 0.0, npv = 0.0;
+        for (size_t d = 0; d < dim; ++d) {
+            const double pv = prototypes[c * dim + d];
+            dot += static_cast<double>(query[d]) * pv;
+            npv += pv * pv;
+        }
+        const double cosv = (npv > 0.0) ? dot / std::sqrt(nq * npv) : -2.0;
+        if (cosv > best_cos) { best_cos = cosv; best = static_cast<int>(c); }
+    }
+    return best;
+}
+
 } // namespace nexus
