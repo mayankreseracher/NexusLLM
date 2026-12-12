@@ -380,3 +380,37 @@ class MultiTenantFairScheduler:
             requests,
             key=lambda r: self.tenant_tokens_served.get(str(r["tenant_id"]), 0),
         )
+
+
+# ============================================================================
+# LUMEN (arXiv:2606.17787, manifest id 178, Bucket 7):
+# Coordinated failure recovery for distributed LLM serving (Sec. 3).
+# ============================================================================
+class LumenRecoveryConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class LumenRecoveryCoordinator:
+    def __init__(self, cfg: LumenRecoveryConfig | None = None):
+        self.cfg = cfg or LumenRecoveryConfig()
+
+    def plan_recovery(
+        self,
+        failed_requests: List[Dict[str, Any]],
+        healthy_workers: List[int],
+        replicated_kv_ids: set | None = None,
+    ) -> List[Dict[str, Any]] | None:
+        if not self.cfg.enabled or not healthy_workers:
+            return None
+        replicated = replicated_kv_ids or set()
+        plan = []
+        for idx, req in enumerate(failed_requests):
+            target_worker = healthy_workers[idx % len(healthy_workers)]
+            action = "KV_MIGRATE" if req["id"] in replicated else "RECOMPUTE"
+            plan.append({
+                "request_id": req["id"],
+                "target_worker": target_worker,
+                "action": action,
+            })
+        return plan
