@@ -128,5 +128,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 136 | Beyond Prefill-Decode Disaggregation: Dissecting LLM Inference for Heterogeneous Platforms via Dynamic Operator Scheduling | [2607.25498](https://arxiv.org/abs/2607.25498) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_attention_ffn_placement.py` | full |
 | 137 | Revisiting Disaggregated Large Language Model Serving for Performance and Energy Implications | [2601.08833](https://arxiv.org/abs/2601.08833) | 5 | `disaggregated_plane` | `python/nexus_llm/disaggregated_plane.py` | `tests/test_revisited_disaggregation.py` | full |
 | 156 | Systematic Exploration of Multi-core Architectures for Efficient LLM Serving using WaferAI-SIM | [2510.05632](https://arxiv.org/abs/2510.05632) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_multicore_exploration.py` | full |
+| 158 | Breaking the Ice: Analyzing Cold Start Latency in vLLM | [2606.07362](https://arxiv.org/abs/2606.07362) | 7 | `continuous_batcher` | `python/nexus_llm/continuous_batcher.py` | `tests/test_cold_start_warmup.py` | full |
 
-manifest papers implemented: 124 / 200
+manifest papers implemented: 125 / 200

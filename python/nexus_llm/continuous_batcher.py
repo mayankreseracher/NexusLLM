@@ -503,3 +503,26 @@ class MulticoreArchitectureExplorer:
             return None
         return min(range(1, max_cores + 1), key=lambda c: self.modeled_latency(total_work, c, efficiency))
 
+
+
+class ColdStartConfig:
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+
+class ColdStartWarmupPlanner:
+    """Cold-start latency breakdown (Breaking the Ice): preload the largest
+    artifacts first so they overlap the critical path; report ready fraction (Sec. 3)."""
+    def __init__(self, cfg: ColdStartConfig | None = None):
+        self.cfg = cfg or ColdStartConfig()
+
+    def preload_order(self, artifacts: Dict[str, int]) -> List[str] | None:
+        if not self.cfg.enabled:
+            return None
+        return sorted(artifacts.keys(), key=lambda k: (-artifacts[k], k))
+
+    def ready_fraction(self, loaded_bytes: int, total_bytes: int) -> float:
+        if total_bytes <= 0:
+            return 1.0
+        return max(0.0, min(1.0, loaded_bytes / total_bytes))
+
