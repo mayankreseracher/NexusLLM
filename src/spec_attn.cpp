@@ -545,4 +545,24 @@ std::vector<int32_t> SpecSpecPrefetcher::lookup_predraft(int32_t actual_accept_t
     return (it != predraft_cache_.end()) ? it->second : std::vector<int32_t>{};
 }
 
+// ============================================================================
+// Component-Aware Self-Speculative Decoding in Hybrid Language Models (arXiv:2605.01106, manifest id 77, Bucket 3):
+// Skip quadratic attention layers during draft pass while retaining SSM/MLP layers (Sec. 3).
+// ============================================================================
+std::vector<size_t> hybrid_self_spec_draft_layers(
+    const std::vector<bool>& is_attention_layer,
+    const HybridSelfSpecConfig& cfg
+) {
+    if (!cfg.enabled || is_attention_layer.empty()) {
+        return {};
+    }
+    std::vector<size_t> active;
+    for (size_t l = 0; l < is_attention_layer.size(); ++l) {
+        if (!cfg.skip_attn_in_draft || !is_attention_layer[l]) {
+            active.push_back(l);
+        }
+    }
+    return active;
+}
+
 } // namespace nexus

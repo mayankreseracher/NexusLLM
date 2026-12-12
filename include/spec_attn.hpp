@@ -297,4 +297,16 @@ private:
     std::unordered_map<int32_t, std::vector<int32_t>> predraft_cache_;
 };
 
+// Component-Aware Self-Speculative Decoding in Hybrid Language Models (arXiv:2605.01106, manifest id 77, Bucket 3):
+// Skip quadratic attention layers during draft pass while retaining SSM/MLP layers (Sec. 3).
+struct HybridSelfSpecConfig {
+    bool enabled = false;             // Default-off
+    bool skip_attn_in_draft = true;   // Skip quadratic attention layers in draft
+};
+
+std::vector<size_t> hybrid_self_spec_draft_layers(
+    const std::vector<bool>& is_attention_layer,
+    const HybridSelfSpecConfig& cfg
+);
+
 } // namespace nexus
