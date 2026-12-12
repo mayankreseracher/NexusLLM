@@ -481,3 +481,25 @@ class CrossModelAutoscaler:
             top_m = max(model_demands.keys(), key=lambda m: model_demands[m])
             alloc[top_m] += leftover
         return alloc
+
+
+class MulticoreExploreConfig:
+    def __init__(self, enabled: bool = False, sync_overhead_s_per_core: float = 0.01):
+        self.enabled = enabled
+        self.sync_overhead_s_per_core = sync_overhead_s_per_core
+
+
+class MulticoreArchitectureExplorer:
+    """Systematic multi-core serving exploration: pick the core count that
+    minimizes modeled latency = work/(cores*efficiency) + sync overhead (Sec. 3)."""
+    def __init__(self, cfg: MulticoreExploreConfig | None = None):
+        self.cfg = cfg or MulticoreExploreConfig()
+
+    def modeled_latency(self, total_work: float, cores: int, efficiency: float = 1.0) -> float:
+        return total_work / max(1, cores * efficiency) + self.cfg.sync_overhead_s_per_core * max(0, cores - 1)
+
+    def select_core_count(self, total_work: float, max_cores: int, efficiency: float = 1.0) -> int | None:
+        if not self.cfg.enabled or max_cores < 1:
+            return None
+        return min(range(1, max_cores + 1), key=lambda c: self.modeled_latency(total_work, c, efficiency))
+
