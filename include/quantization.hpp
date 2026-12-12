@@ -121,6 +121,14 @@ struct CoreQConfig {
     int num_rounds = 2;    // Successive refinement rounds
 };
 
+// MosaicQuant (arXiv:2606.15652, manifest id 64, Bucket 2):
+// Inlier-outlier disaggregation for unified 4-bit LLM quantization (Sec. 3).
+struct MosaicQuantConfig {
+    bool enabled = false;        // Default-off
+    int bits = 4;                // Inlier bitwidth
+    float outlier_ratio = 0.1f;  // Fraction of top-magnitude channels kept in FP32
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -327,6 +335,13 @@ public:
         const std::vector<float>& w,
         const std::vector<float>& x,
         const CoreQConfig& cfg
+    );
+
+    // MosaicQuant (arXiv:2606.15652, manifest id 64, Bucket 2):
+    // Disaggregate top-magnitude outliers (FP32) from 4-bit quantized inliers.
+    static std::vector<float> mosaic_quantize(
+        const std::vector<float>& x,
+        const MosaicQuantConfig& cfg
     );
 };
 

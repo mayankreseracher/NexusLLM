@@ -1411,4 +1411,46 @@ std::vector<float> QuantizationKernel::coreq_successive_round(
     return q;
 }
 
+// ============================================================================
+// MosaicQuant (arXiv:2606.15652, manifest id 64, Bucket 2):
+// Inlier-outlier disaggregation for unified 4-bit LLM quantization (Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::mosaic_quantize(
+    const std::vector<float>& x,
+    const MosaicQuantConfig& cfg
+) {
+    const size_t n = x.size();
+    if (!cfg.enabled || n == 0) {
+        return {};
+    }
+    std::vector<std::pair<float, size_t>> mag(n);
+    for (size_t i = 0; i < n; ++i) mag[i] = {std::fabs(x[i]), i};
+    const size_t k_out = std::min(n, static_cast<size_t>(std::floor(static_cast<float>(n) * cfg.outlier_ratio)));
+    if (k_out > 0) {
+        std::partial_sort(mag.begin(), mag.begin() + k_out, mag.end(),
+                          [](const auto& a, const auto& b) { return a.first > b.first; });
+    }
+    std::vector<bool> is_outlier(n, false);
+    for (size_t i = 0; i < k_out; ++i) is_outlier[mag[i].second] = true;
+
+    float inlier_max = 1e-8f;
+    for (size_t i = 0; i < n; ++i) {
+        if (!is_outlier[i]) inlier_max = std::max(inlier_max, std::fabs(x[i]));
+    }
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = inlier_max / static_cast<float>(qmax);
+
+    std::vector<float> out(n, 0.0f);
+    for (size_t i = 0; i < n; ++i) {
+        if (is_outlier[i]) {
+            out[i] = x[i];
+        } else {
+            float q = std::round(x[i] / scale);
+            q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+            out[i] = q * scale;
+        }
+    }
+    return out;
+}
+
 } // namespace nexus
