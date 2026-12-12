@@ -555,4 +555,18 @@ std::vector<float> minicache_slerp_merge(
     return out;
 }
 
+// ============================================================================
+// Layer-Condensed KV Cache (arXiv:2405.10637, manifest id 24, Bucket 1):
+// Condense KV cache storage to `num_condensed_layers` anchor layers (Sec. 3).
+// ============================================================================
+size_t map_lckv_layer(size_t layer_idx, const LayerCondensedKVConfig& cfg) {
+    if (!cfg.enabled || cfg.num_condensed_layers == 0 || cfg.num_layers == 0) {
+        return layer_idx;
+    }
+    const size_t k = std::min(cfg.num_condensed_layers, cfg.num_layers);
+    const size_t group_size = std::max<size_t>(1, cfg.num_layers / k);
+    const size_t anchor = std::min(k - 1, layer_idx / group_size);
+    return anchor;
+}
+
 } // namespace nexus

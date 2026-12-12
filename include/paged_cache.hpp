@@ -423,4 +423,14 @@ std::vector<float> minicache_slerp_merge(
     const MiniCacheConfig& cfg
 );
 
+// Layer-Condensed KV Cache (arXiv:2405.10637, manifest id 24, Bucket 1):
+// Condense KV cache storage to `num_condensed_layers` anchor layers (Sec. 3).
+struct LayerCondensedKVConfig {
+    bool enabled = false;             // Default-off
+    size_t num_layers = 32;           // Total transformer layers
+    size_t num_condensed_layers = 4;  // Number of layers that materialize KV
+};
+
+size_t map_lckv_layer(size_t layer_idx, const LayerCondensedKVConfig& cfg);
+
 } // namespace nexus
