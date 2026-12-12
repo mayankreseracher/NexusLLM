@@ -1045,4 +1045,87 @@ float turboquant_dot_64(
     return turboquant_dot_precomputed_impl<64>(query_rotated_fp32, query_projected_fp32, packed);
 }
 
+// ============================================================================
+// GPTQ (arXiv:2210.17323, manifest id 46, Bucket 2):
+// Column-by-column Optimal Brain Quantization with Hessian-inverse error compensation (Alg. 1, Sec. 3).
+// ============================================================================
+std::vector<float> QuantizationKernel::gptq_quantize_row(
+    const std::vector<float>& weights,
+    const std::vector<float>& hessian,
+    const GptqConfig& cfg
+) {
+    const size_t n = weights.size();
+    if (!cfg.enabled || n == 0 || hessian.size() != n * n) {
+        return {};
+    }
+
+    // Uniform symmetric quantization grid for `cfg.bits`
+    const float max_abs = [&]() {
+        float m = 0.0f;
+        for (float v : weights) m = std::max(m, std::fabs(v));
+        return m > 1e-8f ? m : 1e-8f;
+    }();
+    const int qmax = (1 << (cfg.bits - 1)) - 1;
+    const float scale = max_abs / static_cast<float>(qmax);
+
+    auto quantize_scalar = [&](float val) -> float {
+        float q = std::round(val / scale);
+        q = std::max(static_cast<float>(-qmax), std::min(static_cast<float>(qmax), q));
+        return q * scale;
+    };
+
+    // Build damped Hessian H_damped = H + damp * I
+    std::vector<double> H(n * n, 0.0);
+    double mean_diag = 0.0;
+    for (size_t i = 0; i < n; ++i) {
+        mean_diag += static_cast<double>(hessian[i * n + i]);
+    }
+    mean_diag /= static_cast<double>(n);
+    const double damp = static_cast<double>(cfg.damp_percent) * (mean_diag > 0.0 ? mean_diag : 1.0);
+    for (size_t i = 0; i < n; ++i) {
+        for (size_t j = 0; j < n; ++j) {
+            H[i * n + j] = static_cast<double>(hessian[i * n + j]);
+        }
+        H[i * n + i] += damp;
+    }
+
+    // Compute H^{-1} via Gauss-Jordan elimination
+    std::vector<double> H_inv(n * n, 0.0);
+    for (size_t i = 0; i < n; ++i) H_inv[i * n + i] = 1.0;
+
+    for (size_t col = 0; col < n; ++col) {
+        const double diag = H[col * n + col];
+        const double inv_diag = (std::fabs(diag) > 1e-12) ? (1.0 / diag) : 1.0;
+        for (size_t j = 0; j < n; ++j) {
+            H[col * n + j] *= inv_diag;
+            H_inv[col * n + j] *= inv_diag;
+        }
+        for (size_t row = 0; row < n; ++row) {
+            if (row == col) continue;
+            const double factor = H[row * n + col];
+            if (factor == 0.0) continue;
+            for (size_t j = 0; j < n; ++j) {
+                H[row * n + j] -= factor * H[col * n + j];
+                H_inv[row * n + j] -= factor * H_inv[col * n + j];
+            }
+        }
+    }
+
+    // Sequential column-by-column quantization with error compensation
+    std::vector<double> w(weights.begin(), weights.end());
+    std::vector<float> q_out(n, 0.0f);
+    for (size_t j = 0; j < n; ++j) {
+        const double w_j = w[j];
+        const double q_j = static_cast<double>(quantize_scalar(static_cast<float>(w_j)));
+        q_out[j] = static_cast<float>(q_j);
+
+        const double h_inv_jj = H_inv[j * n + j];
+        const double err = (std::fabs(h_inv_jj) > 1e-12) ? ((w_j - q_j) / h_inv_jj) : 0.0;
+        for (size_t k = j + 1; k < n; ++k) {
+            w[k] -= err * H_inv[j * n + k];
+        }
+    }
+    return q_out;
+}
+
 } // namespace nexus

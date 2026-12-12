@@ -65,6 +65,14 @@ struct BlockMXFP4 {
 #pragma pack(pop)
 static_assert(sizeof(BlockMXFP4) == 17, "BlockMXFP4 must be exactly 17 bytes");
 
+// GPTQ (arXiv:2210.17323, manifest id 46, Bucket 2):
+// Column-by-column Optimal Brain Quantization with Hessian-inverse error compensation (Alg. 1, Sec. 3).
+struct GptqConfig {
+    bool enabled = false;        // Default-off
+    int bits = 4;                // Quantization bitwidth
+    float damp_percent = 0.01f;  // Hessian diagonal damping
+};
+
 class QuantizationKernel {
 public:
     // Helper: Convert FP16 uint16_t to FP32 float
@@ -214,6 +222,12 @@ public:
     // Verified reference dequantizer for GGUF Q8_0 (GGML Type 8, 32 elements per block, 34 bytes)
     // k must be a multiple of 32
     static void dequantize_row_q8_0(const BlockQ8_0* x, float* y, size_t k);
+
+    static std::vector<float> gptq_quantize_row(
+        const std::vector<float>& weights,
+        const std::vector<float>& hessian,
+        const GptqConfig& cfg = GptqConfig{}
+    );
 };
 
 // ============================================================================
