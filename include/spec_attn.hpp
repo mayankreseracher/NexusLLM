@@ -428,4 +428,17 @@ bool relaxed_spec_accept(
     const RelaxedSpecConfig& cfg
 );
 
+
+// The Disparate Impacts of Speculative Decoding (arXiv:2510.02128, manifest id 89, Bucket 3):
+// Fairness audit metric: acceptance-rate disparity (max-min) across user
+// groups, each given as (accepted, total) pairs (Sec. 4).
+struct SpecDisparityConfig {
+    bool enabled = false;  // Default-off
+};
+
+float spec_acceptance_disparity(
+    const std::vector<std::pair<int, int>>& group_accepted_total,
+    const SpecDisparityConfig& cfg
+);
+
 } // namespace nexus

@@ -158,5 +158,6 @@ This document tracks papers from `NexusLLM_literature_manifest.json` that are fa
 | 85 | Secure Speculative Decoding for Large Language Models | [2610.08678](https://arxiv.org/abs/2610.08678) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_secure_spec_decoding.cpp` | full |
 | 86 | Speculative Decoding and the Curse of Multilinguality | [2605.30580](https://arxiv.org/abs/2605.30580) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_multilingual_spec.cpp` | full |
 | 88 | A Practical Investigation of Training-free Relaxed Speculative Decoding | [2607.08690](https://arxiv.org/abs/2607.08690) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_relaxed_spec_acceptance.cpp` | full |
+| 89 | The Disparate Impacts of Speculative Decoding | [2510.02128](https://arxiv.org/abs/2510.02128) | 3 | `spec_attn` | `src/spec_attn.cpp` | `tests/test_spec_disparity.cpp` | full |
 
-manifest papers implemented: 154 / 200
+manifest papers implemented: 155 / 200

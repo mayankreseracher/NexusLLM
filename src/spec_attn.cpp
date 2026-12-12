@@ -704,4 +704,23 @@ bool relaxed_spec_accept(
     return target_probs[draft_token] >= beta * pmax;
 }
 
+
+// ============================================================================
+// Speculative Decoding Disparity (arXiv:2510.02128, id 89, Bucket 3)
+// ============================================================================
+float spec_acceptance_disparity(
+    const std::vector<std::pair<int, int>>& group_accepted_total,
+    const SpecDisparityConfig& cfg
+) {
+    if (!cfg.enabled || group_accepted_total.empty()) return -1.0f;
+    float lo = 1.0f, hi = 0.0f;
+    for (const auto& g : group_accepted_total) {
+        if (g.second <= 0) continue;
+        const float rate = static_cast<float>(g.first) / static_cast<float>(g.second);
+        lo = std::min(lo, rate);
+        hi = std::max(hi, rate);
+    }
+    return hi - lo;
+}
+
 } // namespace nexus
