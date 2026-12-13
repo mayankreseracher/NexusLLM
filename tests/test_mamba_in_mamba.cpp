@@ -14,6 +14,10 @@ using namespace nexus;
 int main() {
     std::cout << "[Test] Mamba-in-Mamba Nested Scan (arXiv:2403.02148, id 148)..." << std::endl;
 
+    MimIstdConfig off;
+    assert(!off.enabled);
+    assert(mamba_in_mamba_context({0.f, 10.f, 20.f, 30.f}, off) == std::vector<float>({0.f, 10.f, 20.f, 30.f}));
+
     MimIstdConfig cfg; cfg.enabled = true; cfg.block = 2; cfg.residual_scale = 0.5f;
     auto y = mamba_in_mamba_context({0.f, 10.f, 20.f, 30.f}, cfg);
     assert(std::fabs(y[0] - 2.5f) < 1e-6f && std::fabs(y[3] - 42.5f) < 1e-6f);

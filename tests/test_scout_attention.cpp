@@ -18,6 +18,7 @@ static bool wait_for_scout_result(
     std::optional<ScoutBlockIndex>& out_idx,
     int timeout_ms = 1000) {
     auto start = std::chrono::steady_clock::now();
+    int spin = 0;
     while (true) {
         out_idx = tier_mgr.poll_scout_result(req_id, layer_idx);
         if (out_idx.has_value()) {
@@ -28,7 +29,14 @@ static bool wait_for_scout_result(
         if (elapsed >= timeout_ms) {
             return false;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // On Windows sleep_for(1ms) rounds up to the ~15.6ms timer tick (> SCOUT_STALE_US),
+        // so yield in short bursts first to observe freshly computed indices before yielding longer.
+        if (spin < 500) {
+            ++spin;
+            std::this_thread::yield();
+        } else {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
 }
 

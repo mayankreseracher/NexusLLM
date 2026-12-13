@@ -1942,7 +1942,8 @@ float flashd_reciprocal_approx(float x, const FlashDConfig& cfg) {
     if (x == 0.0f) return 0.0f;
     int e = 0;
     const float m = std::frexp(std::fabs(x), &e);
-    float r = static_cast<float>((1.5 - static_cast<double>(m)) * std::ldexp(1.0, -e));
+    // Initial Chebyshev/minimax seed for m in [0.5, 1.0) so 3 Newton steps reach <1e-6 error.
+    float r = static_cast<float>(((48.0 / 17.0) - (32.0 / 17.0) * static_cast<double>(m)) * std::ldexp(1.0, -e));
     if (x < 0.0f) r = -r;
     const int iters = cfg.enabled ? std::max(0, cfg.newton_iters) : 0;
     for (int i = 0; i < iters; ++i) r = r * (2.0f - x * r);
@@ -2017,7 +2018,7 @@ std::vector<float> vector_exp_approx(
     std::vector<float> out(x.size());
     for (size_t i = 0; i < x.size(); ++i) {
         if (!cfg.enabled) { out[i] = std::exp(x[i]); continue; }
-        const double scaled = static_cast<double>(x[i]) * 1512775.0;  // (1<<23)/ln2-ish slope
+        const double scaled = static_cast<double>(x[i]) * 12102203.161561486;  // (1<<23) / ln(2)
         int64_t bits = static_cast<int64_t>(std::llround(scaled)) + (127LL << 23);
         // Clamp into a sane float range to avoid overflow bit patterns.
         bits = std::max<int64_t>(bits, 0);
@@ -2079,7 +2080,8 @@ float hybrid_exp(float x, const HybridExpConfig& cfg) {
 // ============================================================================
 size_t flashattention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg) {
     if (!cfg.enabled || seq == 0 || dim == 0) return 0;
-    const size_t tiles = (seq + cfg.tile_cols - 1) / cfg.tile_cols;
+    const size_t tile_cols = std::max<size_t>(1, cfg.tile_cols);
+    const size_t tiles = (seq + tile_cols - 1) / tile_cols;
     // Q,K,V,O each read/written once per tile pass over K/V:
     // traffic ~ (2*seq*dim + tiles*2*seq*dim) elements * 4 bytes.
     return (2 * seq * dim + tiles * 2 * seq * dim) * 4;
@@ -2096,7 +2098,7 @@ size_t naive_attention_io_bytes(size_t seq, size_t dim, const FlashIoConfig& cfg
 // BF16 Asymmetry Rounding (arXiv:2609.34272, id 197, Bucket 8)
 // ============================================================================
 float bf16_round_nearest_even(float x, const Bf16RoundConfig& cfg) {
-    if (!cfg.enabled) return x;
+    if (!cfg.enabled || !std::isfinite(x)) return x;
     uint32_t u;
     std::memcpy(&u, &x, sizeof(uint32_t));
     const uint32_t bias = ((u >> 16) & 1u) + 0x7FFFu;

@@ -21,6 +21,7 @@
 #include <memory>
 #include <sstream>
 #include <cstdlib>
+#include <filesystem>
 
 using namespace nexus;
 
@@ -224,13 +225,19 @@ void test_gate2_independent_reference() {
     );
 
     // 3. Decode using independent Python gguf-py decoder via sub-process pipe
+    std::filesystem::create_directories("build");
     std::string tmp_bin = "build/tmp_slice_1088.bin";
     {
         std::ofstream out(tmp_bin, std::ios::binary);
         out.write(reinterpret_cast<const char*>(raw_bytes.data()), slice_bytes);
     }
 
-    std::string py_cmd = "python3 -c \""
+#ifdef _WIN32
+    const std::string py_exe = "python";
+#else
+    const std::string py_exe = "python3";
+#endif
+    std::string py_cmd = py_exe + " -c \""
                          "import numpy as np; "
                          "from gguf.quants import MXFP4; "
                          "raw = open('" + tmp_bin + "', 'rb').read(); "

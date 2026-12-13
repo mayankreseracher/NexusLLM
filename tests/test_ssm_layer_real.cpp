@@ -66,11 +66,19 @@ int main() {
                 npy_dir = ".";
             } else {
                 std::cout << "Generating gold reference files via tests/gen_ssm_gold.py...\n";
+#ifdef _WIN32
+                int rc = std::system("python tests/gen_ssm_gold.py --out-dir build");
+                if (rc != 0) {
+                    rc = std::system("python ../tests/gen_ssm_gold.py --out-dir .");
+                    npy_dir = ".";
+                }
+#else
                 int rc = std::system("python3 tests/gen_ssm_gold.py --out-dir build");
                 if (rc != 0) {
                     rc = std::system("python3 ../tests/gen_ssm_gold.py --out-dir .");
                     npy_dir = ".";
                 }
+#endif
             }
         }
     }

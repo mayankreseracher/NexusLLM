@@ -121,8 +121,11 @@ struct KVBlock {
         if (!pre_rope_key || slot >= BLOCK_SIZE) return false;
         if (head_dim != 128 && head_dim != 64) return false;
 
-        // Phase 5 Step 3 Design Decision 3: Shared-block safety assertion (ref_count > 1 forbidden)
-        assert(ref_count <= 1 && "TurboQuant write violated shared-block safety invariant: block is shared (ref_count > 1)");
+        // Phase 5 Step 3 Design Decision 3: Shared-block safety invariant (always enforced even when NDEBUG is defined)
+        if (ref_count > 1) {
+            std::cerr << "Assertion failed: ref_count <= 1 && \"TurboQuant write violated shared-block safety invariant: block is shared (ref_count > 1)\"\n";
+            std::abort();
+        }
 
         size_t packed_stride = (head_dim == 128) ? sizeof(TurboQuantTokenVector128) : sizeof(TurboQuantTokenVector64);
         size_t raw_bytes = num_layers * num_heads * BLOCK_SIZE * packed_stride;

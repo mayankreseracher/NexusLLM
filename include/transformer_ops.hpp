@@ -765,9 +765,10 @@ public:
         std::fill(out, out + head_dim, 0.0f);
         float m = -std::numeric_limits<float>::infinity();
         float l = 0.0f;
+        const size_t blk = std::max<size_t>(1, cfg.block_size);
 
-        for (size_t start = 0; start < seq_len; start += cfg.block_size) {
-            const size_t end = std::min(seq_len, start + cfg.block_size);
+        for (size_t start = 0; start < seq_len; start += blk) {
+            const size_t end = std::min(seq_len, start + blk);
             float block_max = -std::numeric_limits<float>::infinity();
             std::vector<float> scores(end - start, 0.0f);
             for (size_t t = start; t < end; ++t) {
@@ -826,10 +827,11 @@ public:
         std::fill(out, out + head_dim, 0.0f);
         float m = -std::numeric_limits<float>::infinity();
         float l = 0.0f;
-        const float qmax = static_cast<float>(cfg.quant_levels);
+        const float qmax = static_cast<float>(std::max(1, cfg.quant_levels));
 
-        for (size_t start = 0; start < seq_len; start += cfg.block_size) {
-            const size_t end = std::min(seq_len, start + cfg.block_size);
+        const size_t blk = std::max<size_t>(1, cfg.block_size);
+        for (size_t start = 0; start < seq_len; start += blk) {
+            const size_t end = std::min(seq_len, start + blk);
             // Per-block absmax scaling for K and V
             float k_absmax = 1e-8f, v_absmax = 1e-8f;
             for (size_t t = start; t < end; ++t) {
@@ -910,8 +912,9 @@ public:
 
         float m = -std::numeric_limits<float>::infinity();
         float l = 0.0f;
-        for (size_t start = 0; start < seq_len; start += cfg.block_size) {
-            const size_t end = std::min(seq_len, start + cfg.block_size);
+        const size_t blk = std::max<size_t>(1, cfg.block_size);
+        for (size_t start = 0; start < seq_len; start += blk) {
+            const size_t end = std::min(seq_len, start + blk);
             float k_abs = 1e-8f, v_abs = 1e-8f;
             for (size_t t = start; t < end; ++t) {
                 for (size_t d = 0; d < head_dim; ++d) {
@@ -987,8 +990,9 @@ public:
 
         float m = -std::numeric_limits<float>::infinity();
         float l = 0.0f;
-        for (size_t start = lo; start < hi; start += cfg.block_size) {
-            const size_t end = std::min(hi, start + cfg.block_size);
+        const size_t blk = std::max<size_t>(1, cfg.block_size);
+        for (size_t start = lo; start < hi; start += blk) {
+            const size_t end = std::min(hi, start + blk);
             float block_max = -std::numeric_limits<float>::infinity();
             std::vector<float> scores(end - start, 0.0f);
             for (size_t t = start; t < end; ++t) {
@@ -1040,9 +1044,10 @@ public:
         std::fill(out, out + head_dim, 0.0f);
         float m = -std::numeric_limits<float>::infinity();
         float l = 0.0f;
+        const size_t blk = std::max<size_t>(1, cfg.block_size);
 
-        for (size_t start = 0; start < seq_len; start += cfg.block_size) {
-            const size_t end = std::min(seq_len, start + cfg.block_size);
+        for (size_t start = 0; start < seq_len; start += blk) {
+            const size_t end = std::min(seq_len, start + blk);
             // Look-ahead low-precision (4-bit) block max estimate
             float k_abs = 1e-8f;
             for (size_t t = start; t < end; ++t) {

@@ -44,7 +44,8 @@ void run_gate1_controls(size_t head_dim) {
 
     std::mt19937 rng(42 + static_cast<uint32_t>(head_dim));
     std::normal_distribution<float> norm_dist(0.0f, 1.0f);
-    std::uniform_real_distribution<float> angle_dist(0.0f, 2.0f * static_cast<float>(M_PI));
+    constexpr float kPi = 3.14159265358979323846f;
+    std::uniform_real_distribution<float> angle_dist(0.0f, 2.0f * kPi);
 
     // Table of measured variances per (layer, head)
     std::vector<std::vector<double>> var_table_a(NUM_LAYERS, std::vector<double>(NUM_HEADS, 0.0));

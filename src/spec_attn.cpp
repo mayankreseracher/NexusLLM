@@ -294,6 +294,10 @@ SpeculativeSamplingResult SpeculativeSampler::verify_and_sample(
     const size_t gamma = std::min(cfg_.gamma, draft_tokens.size());
     for (size_t i = 0; i < gamma; ++i) {
         const int32_t tok = draft_tokens[i];
+        if (tok < 0 || static_cast<size_t>(tok) >= draft_probs[i].size() ||
+            static_cast<size_t>(tok) >= target_probs[i].size()) {
+            return {};
+        }
         const float q_tok = draft_probs[i][tok];
         const float p_tok = target_probs[i][tok];
         const float accept_prob = (q_tok > 0.0f) ? std::min(1.0f, p_tok / q_tok) : 1.0f;
@@ -714,13 +718,15 @@ float spec_acceptance_disparity(
 ) {
     if (!cfg.enabled || group_accepted_total.empty()) return -1.0f;
     float lo = 1.0f, hi = 0.0f;
+    bool any_valid = false;
     for (const auto& g : group_accepted_total) {
         if (g.second <= 0) continue;
-        const float rate = static_cast<float>(g.first) / static_cast<float>(g.second);
-        lo = std::min(lo, rate);
-        hi = std::max(hi, rate);
+        const float rate = std::max(0.0f, std::min(1.0f, static_cast<float>(g.first) / static_cast<float>(g.second)));
+        lo = any_valid ? std::min(lo, rate) : rate;
+        hi = any_valid ? std::max(hi, rate) : rate;
+        any_valid = true;
     }
-    return hi - lo;
+    return any_valid ? (hi - lo) : 0.0f;
 }
 
 

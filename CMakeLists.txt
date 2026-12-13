@@ -44,6 +44,10 @@ elseif(UNIX)
         add_compile_options(-march=armv8-a+simd)
     endif()
     set(CMAKE_SHARED_LIBRARY_SUFFIX ".so")
+elseif(WIN32)
+    set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    add_compile_options(-O3 -Wall -Wextra)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
 endif()
 
 # Core dynamic library

@@ -15,6 +15,10 @@ using namespace nexus;
 int main() {
     std::cout << "[Test] Hybrid Float-Log Exp (arXiv:2511.00295, id 195)..." << std::endl;
 
+    HybridExpConfig off;
+    assert(!off.enabled);
+    assert(std::fabs(hybrid_exp(-20.0f, off) - std::exp(-20.0f)) < 1e-12f);
+
     HybridExpConfig cfg; cfg.enabled = true;
     assert(std::fabs(hybrid_exp(0.0f, cfg) - 1.0f) < 1e-6f);
     assert(std::fabs(hybrid_exp(1.0f, cfg) - std::exp(1.0f)) < 1e-6f);

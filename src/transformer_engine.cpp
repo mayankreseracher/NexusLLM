@@ -566,11 +566,14 @@ int32_t TransformerEngine::forward_token(
             int32_t blk_id = block_table[blk_idx];
             KVBlock* blk = kv_mgr_->get_block(blk_id);
             if (blk && blk->value_data) {
-                // Phase 5 Step 3 Design Decision 3: Shared-block safety assertion (ref_count > 1 forbidden)
+                // Phase 5 Step 3 Design Decision 3: Shared-block safety invariant (always enforced even when NDEBUG is defined)
                 // Addenda A3: Prefill appends tokens only past usable_tokens = full_blocks * BLOCK_SIZE
                 // (Phase 1 Fix 5: partial cached blocks are never handed out), so shared prefix blocks
-                // are never appended to and the ref_count <= 1 assert cannot fire in legitimate flows.
-                assert(blk->ref_count <= 1 && "KVBlock write violated shared-block safety invariant: block is shared (ref_count > 1)");
+                // are never appended to and ref_count > 1 cannot occur in legitimate flows.
+                if (blk->ref_count > 1) {
+                    std::cerr << "Assertion failed: blk->ref_count <= 1 && \"KVBlock write violated shared-block safety invariant: block is shared (ref_count > 1)\"\n";
+                    std::abort();
+                }
 
                 size_t stride = num_kv_heads_ * BLOCK_SIZE * head_dim_;
 
@@ -1678,11 +1681,14 @@ SpeculativeVerifyResult TransformerEngine::forward_batched_tree_verify(
                 if (blk_idx < block_table.size()) {
                     KVBlock* blk = kv_mgr_->get_block(block_table[blk_idx]);
                     if (blk && blk->value_data) {
-                        // Phase 5 Step 3 Design Decision 3: Shared-block safety assertion (ref_count > 1 forbidden)
+                        // Phase 5 Step 3 Design Decision 3: Shared-block safety invariant (always enforced even when NDEBUG is defined)
                         // Addenda A3: Prefill/Tree-verify appends tokens only past usable_tokens = full_blocks * BLOCK_SIZE
                         // (Phase 1 Fix 5: partial cached blocks are never handed out), so shared prefix blocks
-                        // are never appended to and the ref_count <= 1 assert cannot fire in legitimate flows.
-                        assert(blk->ref_count <= 1 && "KVBlock write violated shared-block safety invariant: block is shared (ref_count > 1)");
+                        // are never appended to and ref_count > 1 cannot occur in legitimate flows.
+                        if (blk->ref_count > 1) {
+                            std::cerr << "Assertion failed: blk->ref_count <= 1 && \"KVBlock write violated shared-block safety invariant: block is shared (ref_count > 1)\"\n";
+                            std::abort();
+                        }
 
                         size_t stride = num_kv_heads_ * BLOCK_SIZE * head_dim_;
 
@@ -1907,7 +1913,10 @@ SpeculativeVerifyResult TransformerEngine::forward_batched_tree_verify(
                     if (dst_blk_idx >= block_table.size()) continue;
                     KVBlock* dst_blk = kv_mgr_->get_block(block_table[dst_blk_idx]);
                     if (!dst_blk) continue;
-                    assert(dst_blk->ref_count <= 1 && "KVBlock compaction violated shared-block safety invariant: block is shared (ref_count > 1)");
+                    if (dst_blk->ref_count > 1) {
+                        std::cerr << "Assertion failed: dst_blk->ref_count <= 1 && \"KVBlock compaction violated shared-block safety invariant: block is shared (ref_count > 1)\"\n";
+                        std::abort();
+                    }
 
                     if (has_k[k] && !dst_blk->is_compact_mode && dst_blk->key_data) {
                         for (size_t h = 0; h < num_kv_heads_; ++h) {

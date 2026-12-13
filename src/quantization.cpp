@@ -989,8 +989,9 @@ static inline float turboquant_dot_precomputed_impl(
     }
 
     // 3. Correction per Lemma 4: gamma * sqrt(pi / (2 * m)) * qjl_term
+    constexpr float kPi = 3.14159265358979323846f;
     float m = static_cast<float>(HeadDim);
-    float qjl_scale = std::sqrt(static_cast<float>(M_PI) / (2.0f * m));
+    float qjl_scale = std::sqrt(kPi / (2.0f * m));
     float correction = packed.residual_norm * qjl_scale * qjl_term;
 
     float unit_dot_estimate = coarse_dot + correction;
@@ -1769,7 +1770,8 @@ std::vector<double> quant_characterization_errors(
     float max_abs = 0.0f;
     for (float v : w) max_abs = std::max(max_abs, std::fabs(v));
     for (int bits : cfg.bits_list) {
-        const int qmax = (1 << (std::max(1, bits - 1))) - 1;
+        if (bits < 1 || bits > 30) continue;
+        const int qmax = (1 << (bits - 1)) - 1;
         const float scale = (qmax > 0) ? max_abs / static_cast<float>(qmax) : max_abs;
         double err = 0.0;
         for (float v : w) {

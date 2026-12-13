@@ -15,6 +15,10 @@ using namespace nexus;
 int main() {
     std::cout << "[Test] FLASH-D Hidden Division (arXiv:2505.14201, id 188)..." << std::endl;
 
+    FlashDConfig off;
+    assert(!off.enabled);
+    assert(flashd_hidden_normalize({14.f, 21.f}, 7.0f, off) == std::vector<float>({14.f, 21.f}));
+
     FlashDConfig cfg; cfg.enabled = true; cfg.newton_iters = 3;
     float r = flashd_reciprocal_approx(7.0f, cfg);
     assert(std::fabs(r * 7.0f - 1.0f) < 1e-4f);

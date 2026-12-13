@@ -615,10 +615,10 @@ class UnifiedPdRouter:
     def route(self, prompt_tokens: int, expected_gen_tokens: int) -> str | None:
         if not self.cfg.enabled:
             return None
-        total = prompt_tokens + expected_gen_tokens
+        total = max(0, prompt_tokens) + max(0, expected_gen_tokens)
         if total <= 0:
             return "COLOCATED"
-        frac = prompt_tokens / total
+        frac = max(0, prompt_tokens) / total
         return "DISAGGREGATED" if frac >= self.cfg.disagg_prompt_fraction else "COLOCATED"
 
 
@@ -720,9 +720,10 @@ class GpuPnmSharingPlanner:
     def plan(self, kv_bytes: int, hbm_capacity: int, pnm_capacity: int) -> Dict[str, int] | None:
         if not self.cfg.enabled:
             return None
-        hbm = min(kv_bytes, hbm_capacity)
-        pnm = min(max(0, kv_bytes - hbm), pnm_capacity)
-        return {"hbm_bytes": hbm, "pnm_bytes": pnm, "unplaced_bytes": kv_bytes - hbm - pnm}
+        kv_b = max(0, kv_bytes)
+        hbm = min(kv_b, max(0, hbm_capacity))
+        pnm = min(max(0, kv_b - hbm), max(0, pnm_capacity))
+        return {"hbm_bytes": hbm, "pnm_bytes": pnm, "unplaced_bytes": kv_b - hbm - pnm}
 
 
 

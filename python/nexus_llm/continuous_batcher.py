@@ -802,7 +802,9 @@ class Dram3dTilePacker:
         stacks: List[List[int]] = []
         remaining: List[int] = []
         for idx in sorted(range(len(tile_sizes)), key=lambda i: (-tile_sizes[i], i)):
-            size = tile_sizes[idx]
+            size = max(0, tile_sizes[idx])
+            if size > stack_capacity:
+                continue
             placed = False
             for s in range(len(stacks)):
                 if remaining[s] >= size:
@@ -876,10 +878,10 @@ class AgenticWorkflowScheduler:
             return rank[t]
         for t in tasks:
             compute(t, set())
-        indeg = {t: len([d for d in deps.get(t, []) if d in set(tasks)]) for t in tasks}
+        taskset = set(tasks)
+        indeg = {t: len([d for d in deps.get(t, []) if d in taskset]) for t in tasks}
         ready = sorted([t for t in tasks if indeg[t] == 0], key=lambda t: (-rank.get(t, 0.0), t))
         order = []
-        taskset = set(tasks)
         while ready:
             t = ready.pop(0)
             order.append(t)

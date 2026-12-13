@@ -15,6 +15,10 @@ using namespace nexus;
 int main() {
     std::cout << "[Test] Vectorized Schraudolph Exp (arXiv:2510.06834, id 192)..." << std::endl;
 
+    VectorExpConfig off;
+    assert(!off.enabled);
+    assert(std::fabs(vector_exp_approx({0.5f}, off)[0] - std::exp(0.5f)) < 1e-6f);
+
     VectorExpConfig cfg; cfg.enabled = true;
     std::vector<float> xs = {-1.f, 0.f, 0.5f, 1.f};
     auto ys = vector_exp_approx(xs, cfg);

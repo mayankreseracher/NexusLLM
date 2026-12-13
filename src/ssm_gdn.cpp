@@ -425,15 +425,7 @@ std::string sf_mamba_select_direction(
     const SfMambaConfig& cfg
 ) {
     if (!cfg.enabled || x.size() < 2) return "FORWARD";
-    double ef = 0.0, eb = 0.0;
-    for (size_t i = 0; i + 1 < x.size(); ++i) {
-        const double d = static_cast<double>(x[i + 1]) - static_cast<double>(x[i]);
-        ef += d * d;
-        eb += (static_cast<double>(x[i]) - static_cast<double>(x[i + 1])) *
-              (static_cast<double>(x[i]) - static_cast<double>(x[i + 1]));
-    }
-    (void)eb;
-    // Adjacent energy is symmetric; direction follows the larger endpoint mass.
+    // Adjacent finite-difference energy is symmetric; direction follows larger endpoint mass.
     const double front = std::fabs(static_cast<double>(x.front()));
     const double back = std::fabs(static_cast<double>(x.back()));
     if (back > front * (1.0 + static_cast<double>(cfg.margin))) return "REVERSE";
