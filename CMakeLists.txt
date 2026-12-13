@@ -1202,3 +1202,14 @@ if(UNIX AND NOT APPLE)
     target_link_libraries(test_cachemir_homomorphic PRIVATE pthread)
 endif()
 
+# ============================================================================
+# CDNA3 (MI300X / gfx942) HIP Kernel Suite
+# Built only when HIP/ROCm is available (ROCm Linux host). Targets gfx942.
+# Provides MFMA GEMM, Flash Attention (fwd + paged decode), and fused
+# memory-bound kernels, each with benchmarks vs H100 baselines.
+# ============================================================================
+find_package(HIP QUIET)
+if(HIP_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/hip/cdna3/CMakeLists.txt")
+    add_subdirectory(src/hip/cdna3)
+endif()
+
