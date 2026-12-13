@@ -677,4 +677,4 @@ NexusLLM is **100% strictly air-gapped and offline**:
 
 ## License
 
-This project is licensed under the Apache License, Version 2.0. See the [LICENSE](LICENSE) file for details.
+This project is licensed under the **Red Panda License v1.0** (source-available), replacing the previous Apache-2.0 terms. Commercial use by people or organizations in the United States or the European Union — including their affiliates and subsidiaries worldwide — requires the Licensor's prior written permission; all other regions may use the software commercially under the license terms. See the [LICENSE](LICENSE) file for the full text.
