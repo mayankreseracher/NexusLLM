@@ -1,4 +1,11 @@
-# ============================================================================
+Red Panda License v1.0 (December 2026)
+
+Copyright (c) 2026 Mayank (GitHub: mayankreseracher). All rights reserved.
+Source-available license. See LICENSE at the repository root for full terms,
+including restrictions on use in Restricted Regions.
+
+---
+
 # CDNA3 (MI300X) HIP Kernel Suite - Speedup Tables & "Why It's Fast" Notes
 # Target: gfx942, ROCm 6.x
 # ============================================================================

@@ -1,194 +1,180 @@
+/*
+ * Red Panda License v1.0 (December 2026)
+ * Copyright (c) 2026 Mayank (GitHub: mayankreseracher)
+ * All rights reserved.
+ *
+ * Source-available license. See LICENSE at the repository root for full
+ * terms, including restrictions on use in Restricted Regions.
+ */
+
 #include "cdna3_fused_ops.h"
 
 #include <hip/hip_bf16.h>
 #include <hip/hip_runtime.h>
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 
 namespace nexus::cdna3 {
 
 // ============================================================================
-// Vector load/store helpers (128-bit = 8 BF16)
+// Vector load/store & reduction helpers
 // ============================================================================
 
-static __device__ __forceinline__ uint4 load128(const hip_bf16* ptr) {
+static __device__ __forceinline__ uint4 load128(const __hip_bfloat16* ptr) {
     return *reinterpret_cast<const uint4*>(ptr);
 }
 
-static __device__ __forceinline__ void store128(hip_bf16* ptr, uint4 val) {
+static __device__ __forceinline__ void store128(__hip_bfloat16* ptr, uint4 val) {
     *reinterpret_cast<uint4*>(ptr) = val;
 }
 
+static __device__ __forceinline__ float block_reduce_sum(float val, float* lds_sum) {
+    const int tid = static_cast<int>(threadIdx.x);
+    const int bdim = static_cast<int>(blockDim.x);
+    const int wsize = 64;  // CDNA3 wavefront width
+    const int lane = tid % wsize;
+    const int warp = tid / wsize;
+    const int num_warps = (bdim + wsize - 1) / wsize;
+
+    float warp_sum = val;
+    for (int offset = wsize / 2; offset > 0; offset >>= 1) {
+        warp_sum += __shfl_xor_sync(0xFFFFFFFFFFFFFFFFULL, warp_sum, offset, wsize);
+    }
+
+    if (lane == 0) {
+        lds_sum[warp] = warp_sum;
+    }
+    __syncthreads();
+
+    if (tid == 0) {
+        float total = 0.0f;
+        for (int w = 0; w < num_warps; ++w) {
+            total += lds_sum[w];
+        }
+        lds_sum[0] = total;
+    }
+    __syncthreads();
+
+    return lds_sum[0];
+}
+
 // ============================================================================
-// RMSNorm
+// RMSNorm (one block per row of hidden_dim)
 // y = weight * x / sqrt(mean(x^2) + eps)
-// Two-pass: first compute sum of squares, then normalize
 // ============================================================================
 
 __global__ void rmsnorm_kernel(
-    const hip_bf16* __restrict__ x,
-    const hip_bf16* __restrict__ weight,
-    hip_bf16* __restrict__ y,
+    const __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ weight,
+    __hip_bfloat16* __restrict__ y,
     int num_elements, int hidden_dim,
     float eps
 ) {
     extern __shared__ float lds_sum[];
-    const int tid = threadIdx.x;
-    const int bid = blockIdx.x;
+    const int tid = static_cast<int>(threadIdx.x);
+    const int row = static_cast<int>(blockIdx.x);
+    const int num_rows = num_elements / hidden_dim;
+    if (row >= num_rows || hidden_dim <= 0) return;
 
-    const int elements_per_block = blockDim.x * 8;  // 8 elements per thread
-    const int base_idx = bid * elements_per_block;
+    const int row_offset = row * hidden_dim;
+    const __hip_bfloat16* x_row = x + row_offset;
+    __hip_bfloat16* y_row = y + row_offset;
 
-    // ---- Pass 1: compute sum of squares ----
+    // Pass 1: sum of squares across row
     float thread_sum = 0.0f;
-    for (int i = 0; i < 8; ++i) {
-        int idx = base_idx + tid * 8 + i;
-        if (idx < num_elements) {
-            float v = __hip_bf16_to_float(x[idx]);
-            thread_sum += v * v;
-        }
+    for (int i = tid; i < hidden_dim; i += static_cast<int>(blockDim.x)) {
+        float v = __bfloat162float(x_row[i]);
+        thread_sum += v * v;
     }
 
-    // Warp reduction
-    float warp_sum = thread_sum;
-    for (int offset = 32; offset > 0; offset >>= 1)
-        warp_sum += __shfl_xor_sync(0xFFFFFFFF, warp_sum, offset);
+    float total_sum = block_reduce_sum(thread_sum, lds_sum);
+    float rms = rsqrtf(total_sum / static_cast<float>(hidden_dim) + eps);
 
-    // Block reduction via LDS
-    if (tid % 64 == 0) lds_sum[tid / 64] = warp_sum;
-    __syncthreads();
-
-    float block_sum = 0.0f;
-    if (tid < blockDim.x / 64) block_sum = lds_sum[tid];
-    for (int offset = (blockDim.x / 64) / 2; offset > 0; offset >>= 1)
-        block_sum += __shfl_xor_sync(0xFFFFFFFF, block_sum, offset);
-
-    __syncthreads();
-
-    // Global reduction across blocks would need atomics; for simplicity,
-    // single-block RMSNorm. Multi-block uses atomicAdd to a global buffer.
-    float total_sum = block_sum;
-    float mean = total_sum / num_elements;
-    float rms = rsqrtf(mean + eps);
-
-    // ---- Pass 2: normalize and scale ----
-    for (int i = 0; i < 8; ++i) {
-        int idx = base_idx + tid * 8 + i;
-        if (idx < num_elements) {
-            int hd_idx = idx % hidden_dim;
-            float v = __hip_bf16_to_float(x[idx]);
-            float w = __hip_bf16_to_float(weight[hd_idx]);
-            y[idx] = __float2bf16_rn(v * rms * w);
-        }
+    // Pass 2: normalize and scale
+    for (int i = tid; i < hidden_dim; i += static_cast<int>(blockDim.x)) {
+        float v = __bfloat162float(x_row[i]);
+        float w = __bfloat162float(weight[i]);
+        y_row[i] = __float2bfloat16(v * rms * w);
     }
 }
 
 // ============================================================================
-// Fused RMSNorm + residual: y = rmsnorm(x) + residual
+// Fused RMSNorm + residual (one block per row): y = rmsnorm(x) + residual
 // ============================================================================
 
 __global__ void rmsnorm_residual_kernel(
-    const hip_bf16* __restrict__ x,
-    const hip_bf16* __restrict__ residual,
-    const hip_bf16* __restrict__ weight,
-    hip_bf16* __restrict__ y,
+    const __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ residual,
+    const __hip_bfloat16* __restrict__ weight,
+    __hip_bfloat16* __restrict__ y,
     int num_elements, int hidden_dim,
     float eps
 ) {
     extern __shared__ float lds_sum[];
-    const int tid = threadIdx.x;
-    const int bid = blockIdx.x;
+    const int tid = static_cast<int>(threadIdx.x);
+    const int row = static_cast<int>(blockIdx.x);
+    const int num_rows = num_elements / hidden_dim;
+    if (row >= num_rows || hidden_dim <= 0) return;
 
-    const int elements_per_block = blockDim.x * 8;
-    const int base_idx = bid * elements_per_block;
+    const int row_offset = row * hidden_dim;
+    const __hip_bfloat16* x_row = x + row_offset;
+    const __hip_bfloat16* r_row = residual + row_offset;
+    __hip_bfloat16* y_row = y + row_offset;
 
     float thread_sum = 0.0f;
-    for (int i = 0; i < 8; ++i) {
-        int idx = base_idx + tid * 8 + i;
-        if (idx < num_elements) {
-            float v = __hip_bf16_to_float(x[idx]);
-            thread_sum += v * v;
-        }
+    for (int i = tid; i < hidden_dim; i += static_cast<int>(blockDim.x)) {
+        float v = __bfloat162float(x_row[i]);
+        thread_sum += v * v;
     }
 
-    float warp_sum = thread_sum;
-    for (int offset = 32; offset > 0; offset >>= 1)
-        warp_sum += __shfl_xor_sync(0xFFFFFFFF, warp_sum, offset);
+    float total_sum = block_reduce_sum(thread_sum, lds_sum);
+    float rms = rsqrtf(total_sum / static_cast<float>(hidden_dim) + eps);
 
-    if (tid % 64 == 0) lds_sum[tid / 64] = warp_sum;
-    __syncthreads();
-
-    float block_sum = 0.0f;
-    if (tid < blockDim.x / 64) block_sum = lds_sum[tid];
-    for (int offset = (blockDim.x / 64) / 2; offset > 0; offset >>= 1)
-        block_sum += __shfl_xor_sync(0xFFFFFFFF, block_sum, offset);
-
-    __syncthreads();
-
-    float total_sum = block_sum;
-    float mean = total_sum / num_elements;
-    float rms = rsqrtf(mean + eps);
-
-    // Fused: normalize + add residual in one pass
-    for (int i = 0; i < 8; ++i) {
-        int idx = base_idx + tid * 8 + i;
-        if (idx < num_elements) {
-            int hd_idx = idx % hidden_dim;
-            float v = __hip_bf16_to_float(x[idx]);
-            float r = __hip_bf16_to_float(residual[idx]);
-            float w = __hip_bf16_to_float(weight[hd_idx]);
-            y[idx] = __float2bf16_rn(v * rms * w + r);
-        }
+    for (int i = tid; i < hidden_dim; i += static_cast<int>(blockDim.x)) {
+        float v = __bfloat162float(x_row[i]);
+        float r = __bfloat162float(r_row[i]);
+        float w = __bfloat162float(weight[i]);
+        y_row[i] = __float2bfloat16(v * rms * w + r);
     }
 }
 
 // ============================================================================
 // RoPE (Rotary Position Embedding)
-// Rotate pairs (x[2i], x[2i+1]) by angle theta = position * freq
+// Grid covers pairs directly: total_pairs = num_tokens * num_heads * (head_dim / 2)
 // ============================================================================
 
 __global__ void rope_kernel(
-    hip_bf16* __restrict__ x,
+    __hip_bfloat16* __restrict__ x,
     int num_tokens, int num_heads, int head_dim,
     float theta_base, int max_seq_len
 ) {
-    const int tid = threadIdx.x;
-    const int bid = blockIdx.x;
-    const int elements_per_block = blockDim.x;
-    const int base_idx = bid * elements_per_block;
+    const int pair_idx = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    const int half_dim = head_dim / 2;
+    const int total_pairs = num_tokens * num_heads * half_dim;
+    if (pair_idx >= total_pairs) return;
 
-    int idx = base_idx + tid;
-    if (idx >= num_tokens * num_heads * head_dim) return;
+    const int token_idx = pair_idx / (num_heads * half_dim);
+    const int rem = pair_idx % (num_heads * half_dim);
+    const int head_idx = rem / half_dim;
+    const int i = rem % half_dim;
 
-    // Decompose index
-    int token_idx = idx / (num_heads * head_dim);
-    int head_idx = (idx % (num_heads * head_dim)) / head_dim;
-    int dim_idx = idx % head_dim;
+    const int pos = (max_seq_len > 0 && token_idx >= max_seq_len) ? (max_seq_len - 1) : token_idx;
+    const float freq = powf(theta_base, -2.0f * static_cast<float>(i) / static_cast<float>(head_dim));
+    const float angle = static_cast<float>(pos) * freq;
 
-    // Only even dims participate (paired with odd)
-    if (dim_idx % 2 != 0) return;
+    const float cos_a = cosf(angle);
+    const float sin_a = sinf(angle);
 
-    // Compute angle: position * freq
-    // freq = theta_base^(-2i/head_dim)
-    int i = dim_idx / 2;
-    float freq = powf(theta_base, -2.0f * i / head_dim);
-    float angle = token_idx * freq;
+    const int even_idx = token_idx * num_heads * head_dim + head_idx * head_dim + i * 2;
+    const int odd_idx = even_idx + 1;
 
-    float cos_a = cosf(angle);
-    float sin_a = sinf(angle);
+    const float x_even = __bfloat162float(x[even_idx]);
+    const float x_odd = __bfloat162float(x[odd_idx]);
 
-    int even_idx = token_idx * num_heads * head_dim + head_idx * head_dim + dim_idx;
-    int odd_idx = even_idx + 1;
-
-    float x_even = __hip_bf16_to_float(x[even_idx]);
-    float x_odd = __hip_bf16_to_float(x[odd_idx]);
-
-    float x_even_rot = x_even * cos_a - x_odd * sin_a;
-    float x_odd_rot = x_even * sin_a + x_odd * cos_a;
-
-    x[even_idx] = __float2bf16_rn(x_even_rot);
-    x[odd_idx] = __float2bf16_rn(x_odd_rot);
+    x[even_idx] = __float2bfloat16(x_even * cos_a - x_odd * sin_a);
+    x[odd_idx]  = __float2bfloat16(x_even * sin_a + x_odd * cos_a);
 }
 
 // ============================================================================
@@ -196,85 +182,102 @@ __global__ void rope_kernel(
 // ============================================================================
 
 __global__ void rope_residual_kernel(
-    hip_bf16* __restrict__ x,
-    const hip_bf16* __restrict__ residual,
+    __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ residual,
     int num_tokens, int num_heads, int head_dim,
     float theta_base, int max_seq_len
 ) {
-    const int tid = threadIdx.x;
-    const int bid = blockIdx.x;
-    const int elements_per_block = blockDim.x;
-    const int base_idx = bid * elements_per_block;
+    const int pair_idx = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    const int half_dim = head_dim / 2;
+    const int total_pairs = num_tokens * num_heads * half_dim;
+    if (pair_idx >= total_pairs) return;
 
-    int idx = base_idx + tid;
-    if (idx >= num_tokens * num_heads * head_dim) return;
+    const int token_idx = pair_idx / (num_heads * half_dim);
+    const int rem = pair_idx % (num_heads * half_dim);
+    const int head_idx = rem / half_dim;
+    const int i = rem % half_dim;
 
-    int token_idx = idx / (num_heads * head_dim);
-    int head_idx = (idx % (num_heads * head_dim)) / head_dim;
-    int dim_idx = idx % head_dim;
+    const int pos = (max_seq_len > 0 && token_idx >= max_seq_len) ? (max_seq_len - 1) : token_idx;
+    const float freq = powf(theta_base, -2.0f * static_cast<float>(i) / static_cast<float>(head_dim));
+    const float angle = static_cast<float>(pos) * freq;
 
-    if (dim_idx % 2 != 0) return;
+    const float cos_a = cosf(angle);
+    const float sin_a = sinf(angle);
 
-    int i = dim_idx / 2;
-    float freq = powf(theta_base, -2.0f * i / head_dim);
-    float angle = token_idx * freq;
+    const int even_idx = token_idx * num_heads * head_dim + head_idx * head_dim + i * 2;
+    const int odd_idx = even_idx + 1;
 
-    float cos_a = cosf(angle);
-    float sin_a = sinf(angle);
+    const float x_even = __bfloat162float(x[even_idx]);
+    const float x_odd = __bfloat162float(x[odd_idx]);
 
-    int even_idx = token_idx * num_heads * head_dim + head_idx * head_dim + dim_idx;
-    int odd_idx = even_idx + 1;
+    const float x_even_rot = x_even * cos_a - x_odd * sin_a;
+    const float x_odd_rot = x_even * sin_a + x_odd * cos_a;
 
-    float x_even = __hip_bf16_to_float(x[even_idx]);
-    float x_odd = __hip_bf16_to_float(x[odd_idx]);
+    const float r_even = __bfloat162float(residual[even_idx]);
+    const float r_odd = __bfloat162float(residual[odd_idx]);
 
-    float x_even_rot = x_even * cos_a - x_odd * sin_a;
-    float x_odd_rot = x_even * sin_a + x_odd * cos_a;
-
-    // Add residual
-    float r_even = __hip_bf16_to_float(residual[even_idx]);
-    float r_odd = __hip_bf16_to_float(residual[odd_idx]);
-
-    x[even_idx] = __float2bf16_rn(x_even_rot + r_even);
-    x[odd_idx] = __float2bf16_rn(x_odd_rot + r_odd);
+    x[even_idx] = __float2bfloat16(x_even_rot + r_even);
+    x[odd_idx]  = __float2bfloat16(x_odd_rot + r_odd);
 }
 
 // ============================================================================
-// Residual add: y = x + residual
+// Residual add: y = x + residual (128-bit aligned vector path + tail safe)
 // ============================================================================
 
 __global__ void residual_add_kernel(
-    const hip_bf16* __restrict__ x,
-    const hip_bf16* __restrict__ residual,
-    hip_bf16* __restrict__ y,
+    const __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ residual,
+    __hip_bfloat16* __restrict__ y,
     int num_elements
 ) {
-    const int tid = threadIdx.x;
-    const int bid = blockIdx.x;
-    const int stride = blockDim.x * gridDim.x;
+    const int tid = static_cast<int>(threadIdx.x);
+    const int bid = static_cast<int>(blockIdx.x);
+    const int stride = static_cast<int>(blockDim.x * gridDim.x);
 
-    // Each thread processes 8 elements via vector load
-    for (int base = bid * blockDim.x * 8 + tid * 8; base < num_elements; base += stride * 8) {
-        uint4 x_vec = load128(x + base);
-        uint4 r_vec = load128(residual + base);
+    const bool aligned16 =
+        ((reinterpret_cast<uintptr_t>(x) |
+          reinterpret_cast<uintptr_t>(residual) |
+          reinterpret_cast<uintptr_t>(y)) & 0xFu) == 0u;
 
-        hip_bf16* x_elems = reinterpret_cast<hip_bf16*>(&x_vec);
-        hip_bf16* r_elems = reinterpret_cast<hip_bf16*>(&r_vec);
-        hip_bf16 out_elems[8];
+    if (aligned16) {
+        const int vec_limit = (num_elements / 8) * 8;
+        for (int base = (bid * static_cast<int>(blockDim.x) + tid) * 8;
+             base < vec_limit;
+             base += stride * 8) {
+            uint4 x_vec = load128(x + base);
+            uint4 r_vec = load128(residual + base);
 
-        #pragma unroll
-        for (int i = 0; i < 8; ++i) {
-            float v = __hip_bf16_to_float(x_elems[i]);
-            float r = __hip_bf16_to_float(r_elems[i]);
-            out_elems[i] = __float2bf16_rn(v + r);
+            const __hip_bfloat16* x_elems = reinterpret_cast<const __hip_bfloat16*>(&x_vec);
+            const __hip_bfloat16* r_elems = reinterpret_cast<const __hip_bfloat16*>(&r_vec);
+            __hip_bfloat16 out_elems[8];
+
+            #pragma unroll
+            for (int i = 0; i < 8; ++i) {
+                float v = __bfloat162float(x_elems[i]);
+                float r = __bfloat162float(r_elems[i]);
+                out_elems[i] = __float2bfloat16(v + r);
+            }
+
+            store128(y + base, *reinterpret_cast<const uint4*>(out_elems));
         }
 
-        store128(y + base, *reinterpret_cast<uint4*>(out_elems));
+        // Tail elements (< 8)
+        for (int idx = vec_limit + bid * static_cast<int>(blockDim.x) + tid;
+             idx < num_elements;
+             idx += stride) {
+            y[idx] = __float2bfloat16(__bfloat162float(x[idx]) + __bfloat162float(residual[idx]));
+        }
+    } else {
+        for (int idx = bid * static_cast<int>(blockDim.x) + tid;
+             idx < num_elements;
+             idx += stride) {
+            y[idx] = __float2bfloat16(__bfloat162float(x[idx]) + __bfloat162float(residual[idx]));
+        }
     }
 }
 
 // ============================================================================
-// Sampling: top-k + top-p + temperature
+// Sampling: greedy + top-k + top-p + temperature (vocab-size agnostic)
 // ============================================================================
 
 __global__ void sampling_kernel(
@@ -284,77 +287,119 @@ __global__ void sampling_kernel(
     float temperature, float top_p, int top_k,
     unsigned int* __restrict__ rng_state
 ) {
-    const int tid = threadIdx.x;
-    const int bid = blockIdx.x;
-    const int token_idx = bid * blockDim.x + tid;
-    if (token_idx >= num_tokens) return;
+    const int token_idx = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (token_idx >= num_tokens || vocab_size <= 0) return;
 
     const float* token_logits = logits + token_idx * vocab_size;
 
-    // Apply temperature
-    float local_logits[1024];  // assume vocab <= 1024 for shared mem version
-    // For simplicity, process in registers for small vocab
-
-    // Find max for numerical stability
-    float max_logit = -INFINITY;
-    for (int i = 0; i < vocab_size; ++i)
-        max_logit = fmaxf(max_logit, token_logits[i] / temperature);
-
-    // Compute softmax probabilities
-    float sum_exp = 0.0f;
-    float probs[1024];
-    for (int i = 0; i < vocab_size; ++i) {
-        probs[i] = expf(token_logits[i] / temperature - max_logit);
-        sum_exp += probs[i];
-    }
-    for (int i = 0; i < vocab_size; ++i)
-        probs[i] /= sum_exp;
-
-    // Top-k filtering
-    if (top_k > 0 && top_k < vocab_size) {
-        // Simple: find top-k threshold (partial sort)
-        // For structural correctness, zero out non-top-k
-        float threshold = 0.0f;
-        // Simplified threshold
-        float kth = 0.0f;
-        // ... (simplified)
-        float cum_sum = 0.0f;
-        float cumulative[1024];
-        for (int i = 0; i < vocab_size; ++i) {
-            cumulative[i] = cum_sum;
-            cum_sum += probs[i];
-        }
-
-        // Top-p: find cutoff
-        float cutoff = 0.0f;
-        for (int i = 0; i < vocab_size; ++i) {
-            if (cumulative[i] + probs[i] <= top_p || i == 0)
-                cutoff = probs[i];
-            else break;
-        }
-
-        // Renormalize and sample
-        float r = (rng_state[token_idx] % 1000) / 1000.0f;
-        float cum = 0.0f;
-        int sampled = 0;
-        for (int i = 0; i < vocab_size; ++i) {
-            if (probs[i] >= cutoff) {
-                cum += probs[i];
-                if (cum >= r * cum) { sampled = i; break; }
+    // Greedy argmax when temperature <= 0 or top_k == 1
+    if (temperature <= 0.0f || top_k == 1) {
+        int best_idx = 0;
+        float best_val = token_logits[0];
+        for (int i = 1; i < vocab_size; ++i) {
+            if (token_logits[i] > best_val) {
+                best_val = token_logits[i];
+                best_idx = i;
             }
         }
-        sampled_tokens[token_idx] = sampled;
-    } else {
-        // No filtering, sample from full distribution
-        float r = (rng_state[token_idx] % 1000) / 1000.0f;
-        float cum = 0.0f;
-        int sampled = 0;
-        for (int i = 0; i < vocab_size; ++i) {
-            cum += probs[i];
-            if (cum >= r) { sampled = i; break; }
-        }
-        sampled_tokens[token_idx] = sampled;
+        sampled_tokens[token_idx] = best_idx;
+        return;
     }
+
+    const float inv_temp = 1.0f / temperature;
+
+    // Pass 1: numerical stability max
+    float max_scaled = token_logits[0] * inv_temp;
+    for (int i = 1; i < vocab_size; ++i) {
+        max_scaled = fmaxf(max_scaled, token_logits[i] * inv_temp);
+    }
+
+    // Pass 2: normalization denominator
+    float sum_exp = 0.0f;
+    float max_exp = 0.0f;
+    for (int i = 0; i < vocab_size; ++i) {
+        float e = expf(token_logits[i] * inv_temp - max_scaled);
+        sum_exp += e;
+        if (e > max_exp) max_exp = e;
+    }
+    const float inv_sum = (sum_exp > 0.0f) ? (1.0f / sum_exp) : 1.0f;
+
+    // Determine probability threshold cutoff from top_k / top_p without large stack arrays
+    float cutoff = 0.0f;
+    float max_prob = max_exp * inv_sum;
+
+    if (top_k > 0 && top_k < vocab_size) {
+        // Binary search probability threshold giving >= top_k candidates
+        float lo = 0.0f;
+        float hi = max_prob;
+        for (int it = 0; it < 28; ++it) {
+            float mid = 0.5f * (lo + hi);
+            int count = 0;
+            for (int i = 0; i < vocab_size; ++i) {
+                float p = expf(token_logits[i] * inv_temp - max_scaled) * inv_sum;
+                if (p >= mid) ++count;
+            }
+            if (count >= top_k) lo = mid;
+            else hi = mid;
+        }
+        cutoff = lo;
+    }
+
+    if (top_p > 0.0f && top_p < 1.0f) {
+        // Refine cutoff to smallest threshold retaining >= top_p mass among top-k eligible tokens
+        float lo = cutoff;
+        float hi = max_prob;
+        for (int it = 0; it < 28; ++it) {
+            float mid = 0.5f * (lo + hi);
+            float mass = 0.0f;
+            for (int i = 0; i < vocab_size; ++i) {
+                float p = expf(token_logits[i] * inv_temp - max_scaled) * inv_sum;
+                if (p >= mid) mass += p;
+            }
+            if (mass >= top_p) lo = mid;
+            else hi = mid;
+        }
+        cutoff = fmaxf(cutoff, lo);
+    }
+
+    // Compute kept mass and sample with xorshift32
+    float kept_mass = 0.0f;
+    int highest_idx = 0;
+    float highest_prob = -1.0f;
+    for (int i = 0; i < vocab_size; ++i) {
+        float p = expf(token_logits[i] * inv_temp - max_scaled) * inv_sum;
+        if (p > highest_prob) {
+            highest_prob = p;
+            highest_idx = i;
+        }
+        if (p >= cutoff) {
+            kept_mass += p;
+        }
+    }
+
+    unsigned int state = rng_state ? rng_state[token_idx] : static_cast<unsigned int>(token_idx + 1u);
+    if (state == 0u) state = 0x6D2B79F5u;
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    if (rng_state) rng_state[token_idx] = state;
+
+    const float u = static_cast<float>(state & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+    const float target = u * kept_mass;
+
+    float cum = 0.0f;
+    int sampled = highest_idx;
+    for (int i = 0; i < vocab_size; ++i) {
+        float p = expf(token_logits[i] * inv_temp - max_scaled) * inv_sum;
+        if (p >= cutoff) {
+            cum += p;
+            if (cum >= target) {
+                sampled = i;
+                break;
+            }
+        }
+    }
+    sampled_tokens[token_idx] = sampled;
 }
 
 // ============================================================================
@@ -362,64 +407,106 @@ __global__ void sampling_kernel(
 // ============================================================================
 
 hipError_t launch_rmsnorm(
-    const hip_bf16* x, const hip_bf16* weight, hip_bf16* y,
+    const __hip_bfloat16* x, const __hip_bfloat16* weight, __hip_bfloat16* y,
     int num_elements, int hidden_dim, float eps, hipStream_t stream
 ) {
-    const int block_size = 256;
-    const int elements_per_thread = 8;
-    const int elements_per_block = block_size * elements_per_thread;
-    int grid = (num_elements + elements_per_block - 1) / elements_per_block;
-    size_t lds_bytes = (block_size / 64) * sizeof(float);
+    if (!x || !weight || !y || num_elements <= 0 || hidden_dim <= 0 ||
+        (num_elements % hidden_dim) != 0) {
+        return hipErrorInvalidValue;
+    }
 
-    return hipLaunchKernelGGL(
-        (const void*)rmsnorm_kernel, dim3(grid), dim3(block_size),
-        nullptr, lds_bytes, stream, x, weight, y, num_elements, hidden_dim, eps
+    const int block_size = 256;
+    const int num_rows = num_elements / hidden_dim;
+    const size_t lds_bytes = 64 * sizeof(float);
+
+    hipLaunchKernelGGL(
+        rmsnorm_kernel, dim3(num_rows), dim3(block_size),
+        lds_bytes, stream, x, weight, y, num_elements, hidden_dim, eps
     );
+    return hipGetLastError();
 }
 
 hipError_t launch_rmsnorm_residual(
-    const hip_bf16* x, const hip_bf16* residual, const hip_bf16* weight,
-    hip_bf16* y, int num_elements, int hidden_dim, float eps, hipStream_t stream
+    const __hip_bfloat16* x, const __hip_bfloat16* residual,
+    const __hip_bfloat16* weight, __hip_bfloat16* y,
+    int num_elements, int hidden_dim, float eps, hipStream_t stream
 ) {
-    const int block_size = 256;
-    const int elements_per_thread = 8;
-    const int elements_per_block = block_size * elements_per_thread;
-    int grid = (num_elements + elements_per_block - 1) / elements_per_block;
-    size_t lds_bytes = (block_size / 64) * sizeof(float);
+    if (!x || !residual || !weight || !y || num_elements <= 0 || hidden_dim <= 0 ||
+        (num_elements % hidden_dim) != 0) {
+        return hipErrorInvalidValue;
+    }
 
-    return hipLaunchKernelGGL(
-        (const void*)rmsnorm_residual_kernel, dim3(grid), dim3(block_size),
-        nullptr, lds_bytes, stream, x, residual, weight, y,
+    const int block_size = 256;
+    const int num_rows = num_elements / hidden_dim;
+    const size_t lds_bytes = 64 * sizeof(float);
+
+    hipLaunchKernelGGL(
+        rmsnorm_residual_kernel, dim3(num_rows), dim3(block_size),
+        lds_bytes, stream, x, residual, weight, y,
         num_elements, hidden_dim, eps
     );
+    return hipGetLastError();
 }
 
 hipError_t launch_rope(
-    hip_bf16* x, int num_tokens, int num_heads, int head_dim,
+    __hip_bfloat16* x, int num_tokens, int num_heads, int head_dim,
     float theta_base, int max_seq_len, hipStream_t stream
 ) {
-    int total = num_tokens * num_heads * head_dim / 2;  // pairs
-    const int block_size = 256;
-    int grid = (total + block_size - 1) / block_size;
+    if (!x || num_tokens <= 0 || num_heads <= 0 || head_dim <= 0 || (head_dim % 2) != 0) {
+        return hipErrorInvalidValue;
+    }
 
-    return hipLaunchKernelGGL(
-        (const void*)rope_kernel, dim3(grid), dim3(block_size),
-        nullptr, 0, stream, x, num_tokens, num_heads, head_dim,
+    const int total_pairs = num_tokens * num_heads * (head_dim / 2);
+    const int block_size = 256;
+    const int grid = (total_pairs + block_size - 1) / block_size;
+
+    hipLaunchKernelGGL(
+        rope_kernel, dim3(grid), dim3(block_size),
+        0, stream, x, num_tokens, num_heads, head_dim,
         theta_base, max_seq_len
     );
+    return hipGetLastError();
+}
+
+hipError_t launch_rope_residual(
+    __hip_bfloat16* x, const __hip_bfloat16* residual,
+    int num_tokens, int num_heads, int head_dim,
+    float theta_base, int max_seq_len, hipStream_t stream
+) {
+    if (!x || !residual || num_tokens <= 0 || num_heads <= 0 ||
+        head_dim <= 0 || (head_dim % 2) != 0) {
+        return hipErrorInvalidValue;
+    }
+
+    const int total_pairs = num_tokens * num_heads * (head_dim / 2);
+    const int block_size = 256;
+    const int grid = (total_pairs + block_size - 1) / block_size;
+
+    hipLaunchKernelGGL(
+        rope_residual_kernel, dim3(grid), dim3(block_size),
+        0, stream, x, residual, num_tokens, num_heads, head_dim,
+        theta_base, max_seq_len
+    );
+    return hipGetLastError();
 }
 
 hipError_t launch_residual_add(
-    const hip_bf16* x, const hip_bf16* residual, hip_bf16* y,
+    const __hip_bfloat16* x, const __hip_bfloat16* residual, __hip_bfloat16* y,
     int num_elements, hipStream_t stream
 ) {
-    const int block_size = 256;
-    int grid = (num_elements + block_size * 8 - 1) / (block_size * 8);
+    if (!x || !residual || !y || num_elements <= 0) {
+        return hipErrorInvalidValue;
+    }
 
-    return hipLaunchKernelGGL(
-        (const void*)residual_add_kernel, dim3(grid), dim3(block_size),
-        nullptr, 0, stream, x, residual, y, num_elements
+    const int block_size = 256;
+    const int vec_count = (num_elements + 7) / 8;
+    const int grid = (vec_count + block_size - 1) / block_size;
+
+    hipLaunchKernelGGL(
+        residual_add_kernel, dim3(grid), dim3(block_size),
+        0, stream, x, residual, y, num_elements
     );
+    return hipGetLastError();
 }
 
 hipError_t launch_sampling(
@@ -428,15 +515,20 @@ hipError_t launch_sampling(
     float temperature, float top_p, int top_k,
     unsigned int* rng_state, hipStream_t stream
 ) {
-    const int block_size = 256;
-    int grid = (num_tokens + block_size - 1) / block_size;
+    if (!logits || !sampled_tokens || num_tokens <= 0 || vocab_size <= 0) {
+        return hipErrorInvalidValue;
+    }
 
-    return hipLaunchKernelGGL(
-        (const void*)sampling_kernel, dim3(grid), dim3(block_size),
-        nullptr, 0, stream,
+    const int block_size = 256;
+    const int grid = (num_tokens + block_size - 1) / block_size;
+
+    hipLaunchKernelGGL(
+        sampling_kernel, dim3(grid), dim3(block_size),
+        0, stream,
         logits, sampled_tokens, num_tokens, vocab_size,
         temperature, top_p, top_k, rng_state
     );
+    return hipGetLastError();
 }
 
 } // namespace nexus::cdna3

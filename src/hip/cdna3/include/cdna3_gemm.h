@@ -1,5 +1,6 @@
 #pragma once
 
+#include <hip/hip_bf16.h>
 #include <hip/hip_fp16.h>
 #include <hip/hip_runtime.h>
 
@@ -33,13 +34,12 @@ constexpr int WARPS_PER_BLOCK = BLOCK_SIZE / WARP_SIZE;  // 4
 constexpr int WARP_ROW_TILES = 4;    // 4 * 16 = 64 rows per warp
 constexpr int WARP_COL_TILES = 4;    // 4 * 16 = 64 cols per warp
 
-// Each thread computes a 4x4 sub-tile within its MFMA tile
-// 64 threads / 16 threads per 16x16 tile = 4 tiles per warp in flight
-// Each thread handles 4x4 = 16 F32 elements per MFMA
+// Each lane within a 64-lane wavefront computes 4 F32 elements per 16x16 MFMA
+// tile (total 4x4x4 = 64 F32 elements per lane across the warp's 64x64 tile).
 constexpr int THREAD_TILE_M = 4;
-constexpr int THREAD_TILE_N = 4;
+constexpr int THREAD_TILE_N = 1;
 
-// LDS layout (double buffered)
+// LDS layout
 // Tile A: BLOCK_ROWS x BLOCK_K = 128 x 16 BF16 = 4096 bytes per buffer
 // Tile B: BLOCK_COLS x BLOCK_K = 128 x 16 BF16 = 4096 bytes per buffer
 // Double buffer: 2 * 8KB = 16KB LDS
@@ -52,9 +52,6 @@ constexpr int LDS_TOTAL_ELEMS = LDS_BUFFER_SIZE * LDS_DOUBLE_BUFFER;  // 8192 el
 // Pipeline stages: async copy depth
 constexpr int PIPELINE_STAGES = 4;
 
-// Cache line: 128B = 64 BF16 elements
-// Coalesced load: 128 threads * 4 bytes = 512B per wave = 4 cache lines
-
 struct GemmConfig {
     int M, N, K;
     int grid_x, grid_y;
@@ -62,10 +59,11 @@ struct GemmConfig {
     size_t lds_bytes;
 };
 
-// Kernel declaration
+// Kernel declaration: C = alpha * A * B^T + beta * C
+// A: [M, K] row-major, B: [N, K] row-major (transposed K x N), C: [M, N] row-major
 __global__ void mfma_gemm_bf16_kernel(
-    const hip_bf16* __restrict__ A,
-    const hip_bf16* __restrict__ B,
+    const __hip_bfloat16* __restrict__ A,
+    const __hip_bfloat16* __restrict__ B,
     float* __restrict__ C,
     int M, int N, int K,
     float alpha, float beta
@@ -73,32 +71,9 @@ __global__ void mfma_gemm_bf16_kernel(
 
 // Host launcher
 hipError_t launch_mfma_gemm_bf16(
-    const hip_bf16* A, const hip_bf16* B, float* C,
+    const __hip_bfloat16* A, const __hip_bfloat16* B, float* C,
     int M, int N, int K, float alpha, float beta,
     hipStream_t stream = 0
 );
-
-// Tile structure sketch:
-//
-// Block(256 threads = 4 wavefronts) computes 128x128 output tile:
-//   - 4 warps, each warp computes 64x64 quadrant (rows 0-63 or 64-127, cols 0-63 or 64-127)
-//   - Each warp: 4x4 array of 16x16 MFMA tiles = 16 MFMA ops per K-step
-//   - Each thread: computes 4x4 F32 sub-elements across assigned MFMA tiles
-//
-// LDS (16KB per block, double buffered):
-//   Buffer ping/pong:
-//     Tile A: 128 rows x 16 cols BF16 = 4KB
-//     Tile B: 128 rows x 16 cols BF16 = 4KB
-//   Total per buffer: 8KB, double buffered: 16KB (fits in 32KB L1)
-//
-// Pipeline (4 stages):
-//   Stage N+3: async global->LDS copy for tile K+3
-//   Stage N+2: async global->LDS copy for tile K+2
-//   Stage N+1: MFMA compute on tile K+1 (from LDS)
-//   Stage N:   MFMA compute on tile K   (from LDS)
-//   Overlap: HBM3 read of next tiles while current tiles compute
-//
-// K-split: reduction dimension chunked in BLOCK_K=16 steps,
-// each step loads 128x16 A-tile and 128x16 B-tile from HBM3
 
 } // namespace nexus::cdna3

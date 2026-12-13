@@ -1,3 +1,12 @@
+/*
+ * Red Panda License v1.0 (December 2026)
+ * Copyright (c) 2026 Mayank (GitHub: mayankreseracher)
+ * All rights reserved.
+ *
+ * Source-available license. See LICENSE at the repository root for full
+ * terms, including restrictions on use in Restricted Regions.
+ */
+
 #include "cdna3_flash_attn.h"
 
 #include <hip/hip_bf16.h>
@@ -8,29 +17,34 @@
 
 namespace nexus::cdna3 {
 
+static constexpr int FA_THREADS_PER_Q_ROW = FA_BLOCK_SIZE / FA_BLOCK_M;  // 16
+static constexpr int FA_MAX_HEAD_DIM = 512;
+static constexpr int FA_MAX_ACC_SLOTS = FA_MAX_HEAD_DIM / FA_THREADS_PER_Q_ROW;  // 32
+static constexpr int FA_DECODE_MAX_SLOTS = FA_MAX_HEAD_DIM / FA_WARP_SIZE;      // 8
+
 // ============================================================================
 // DPP lane exchange helpers (CDNA3 ds_permute / ds_swizzle)
-// Used for warp-level reductions in softmax
 // ============================================================================
 
-// DPP row_swap: exchange lane data within wavefront
-// lane_id: source lane, returns value from that lane
 template <typename T>
-__device__ __forceinline__ T dpp_row_swap(T val, int src_lane, uint32_t mask = DPP_MASK_FULL) {
-    // HIP DPP: __builtin_amdgpu_ds_permute_b32 / ds_bpermute
-    // For simplicity, use warp shuffle which compiles to DPP on CDNA3
+__device__ __forceinline__ T dpp_row_swap(T val, int src_lane, uint64_t mask = DPP_MASK_FULL) {
     return __shfl_sync(mask, val, src_lane, FA_WARP_SIZE);
 }
 
-// DPP broadcast: broadcast value from src lane to all lanes
 template <typename T>
-__device__ __forceinline__ T dpp_broadcast(T val, int src_lane, uint32_t mask = DPP_MASK_FULL) {
+__device__ __forceinline__ T dpp_broadcast(T val, int src_lane, uint64_t mask = DPP_MASK_FULL) {
     return __shfl_sync(mask, val, src_lane, FA_WARP_SIZE);
 }
 
-// Warp-level sum reduction using DPP butterfly
-__device__ __forceinline__ float warp_reduce_sum(float val, uint32_t mask = DPP_MASK_FULL) {
+__device__ __forceinline__ float warp_reduce_sum(float val, uint64_t mask = DPP_MASK_FULL) {
     for (int offset = FA_WARP_SIZE / 2; offset > 0; offset >>= 1) {
+        val += __shfl_xor_sync(mask, val, offset, FA_WARP_SIZE);
+    }
+    return val;
+}
+
+__device__ __forceinline__ float subwarp16_reduce_sum(float val, uint64_t mask = DPP_MASK_FULL) {
+    for (int offset = FA_THREADS_PER_Q_ROW / 2; offset > 0; offset >>= 1) {
         val += __shfl_xor_sync(mask, val, offset, FA_WARP_SIZE);
     }
     return val;
@@ -38,243 +52,281 @@ __device__ __forceinline__ float warp_reduce_sum(float val, uint32_t mask = DPP_
 
 // ============================================================================
 // Flash Attention forward (prefill)
+// Grid: (ceil(total_q / FA_BLOCK_M), num_heads, 1)
+// Block: 256 threads = 16 Q-row groups x 16 lanes per Q-row
 // ============================================================================
 
 __global__ void flash_attn_forward_kernel(
-    const hip_bf16* __restrict__ Q,
-    const hip_bf16* __restrict__ K,
-    const hip_bf16* __restrict__ V,
-    hip_bf16* __restrict__ Out,
+    const __hip_bfloat16* __restrict__ Q,
+    const __hip_bfloat16* __restrict__ K,
+    const __hip_bfloat16* __restrict__ V,
+    __hip_bfloat16* __restrict__ Out,
     int total_q, int total_k, int num_heads, int head_dim,
     float scale
 ) {
     extern __shared__ float lds_buf[];
-    // LDS layout:
-    //   Q_tile: [FA_BLOCK_M][FA_BLOCK_HEAD_DIM]  = 128 x 32
-    //   K_tile: [FA_BLOCK_N][FA_BLOCK_HEAD_DIM]  = 64 x 32
-    //   V_tile: [FA_BLOCK_N][FA_BLOCK_HEAD_DIM]  = 64 x 32
-    //   Online softmax stats: [FA_BLOCK_M] for m and l
-    //   Accumulator: [FA_BLOCK_M][FA_BLOCK_HEAD_DIM] in registers per thread
+    float* lds_Q = lds_buf;                                      // [FA_BLOCK_M][FA_BLOCK_HEAD_DIM]
+    float* lds_K = lds_Q + FA_BLOCK_M * FA_BLOCK_HEAD_DIM;       // [FA_BLOCK_N][FA_BLOCK_HEAD_DIM]
+    float* lds_V = lds_K + FA_BLOCK_N * FA_BLOCK_HEAD_DIM;       // [FA_BLOCK_N][FA_BLOCK_HEAD_DIM]
 
-    float* lds_Q = lds_buf;
-    float* lds_K = lds_Q + FA_BLOCK_M * FA_BLOCK_HEAD_DIM;
-    float* lds_V = lds_K + FA_BLOCK_N * FA_BLOCK_HEAD_DIM;
+    const int tid = static_cast<int>(threadIdx.x);
+    const int q_local_row = tid / FA_THREADS_PER_Q_ROW;          // 0..15
+    const int lane16 = tid % FA_THREADS_PER_Q_ROW;               // 0..15
 
-    const int tid = threadIdx.x;
-    const int warp_id = tid / FA_WARP_SIZE;
-    const int lane_id = tid % FA_WARP_SIZE;
+    const int q_start = static_cast<int>(blockIdx.x) * FA_BLOCK_M;
+    const int head_idx = static_cast<int>(blockIdx.y);
+    const int q_abs_row = q_start + q_local_row;
 
-    // Block output tile coordinates
-    const int q_tile_idx = blockIdx.x;   // which Q block of 128
-    const int kv_tile_idx = blockIdx.y;  // which KV block of 64
-    const int head_idx = blockIdx.z;     // which head
+    if (q_start >= total_q || head_idx >= num_heads || head_dim <= 0 || head_dim > FA_MAX_HEAD_DIM) {
+        return;
+    }
 
-    const int q_start = q_tile_idx * FA_BLOCK_M;
-    const int kv_start = kv_tile_idx * FA_BLOCK_N;
-
-    if (q_start >= total_q || head_idx >= num_heads) return;
-
-    // Each thread handles a portion of head_dim
-    const int hd_chunk = head_dim / FA_BLOCK_SIZE;  // elements per thread
-    const int hd_start = tid * hd_chunk;
-
-    // Online softmax state (per row in Q block)
     float m_prev = -INFINITY;
     float l_prev = 0.0f;
-    // Accumulator for output: [FA_BLOCK_M rows][head_dim] - each thread handles hd_chunk cols
-    // Use registers: accumulator per thread for its head_dim chunk
-    float acc[FA_BLOCK_HEAD_DIM];  // simplified: each thread handles up to 32 head_dim elements
-    #pragma unroll
-    for (int i = 0; i < FA_BLOCK_HEAD_DIM; ++i) acc[i] = 0.0f;
+    float acc[FA_MAX_ACC_SLOTS];
+    for (int s = 0; s < FA_MAX_ACC_SLOTS; ++s) {
+        acc[s] = 0.0f;
+    }
 
-    // Iterate over KV blocks
     const int kv_blocks = (total_k + FA_BLOCK_N - 1) / FA_BLOCK_N;
+    const int num_hd_chunks = (head_dim + FA_BLOCK_HEAD_DIM - 1) / FA_BLOCK_HEAD_DIM;
 
     for (int kv_blk = 0; kv_blk < kv_blocks; ++kv_blk) {
         const int kv_blk_start = kv_blk * FA_BLOCK_N;
-        const int kv_blk_end = min(kv_blk_start + FA_BLOCK_N, total_k);
-        const int kv_blk_len = kv_blk_end - kv_blk_start;
+        const int kv_blk_len = min(FA_BLOCK_N, total_k - kv_blk_start);
 
-        // ---- Load Q tile into LDS (128 x head_dim, chunked by FA_BLOCK_HEAD_DIM) ----
-        // Each thread loads its head_dim chunk for all 128 Q rows
-        // Simplified: load one head_dim chunk per thread into LDS_Q
-        for (int hdc = 0; hdc < FA_BLOCK_HEAD_DIM; hdc += hd_chunk) {
-            int hd_idx = hdc + (hd_start % FA_BLOCK_HEAD_DIM);
-            if (hd_idx < head_dim) {
-                for (int r = 0; r < FA_BLOCK_M; r += FA_BLOCK_SIZE / 4) {
-                    int q_row = q_start + r + tid / 4;
-                    if (q_row < total_q) {
-                        int q_offset = q_row * num_heads * head_dim + head_idx * head_dim + hd_idx;
-                        lds_Q[r * FA_BLOCK_HEAD_DIM + hd_idx] = __hip_bf16_to_float(Q[q_offset]);
+        float scores[FA_BLOCK_N];
+        for (int j = 0; j < FA_BLOCK_N; ++j) {
+            scores[j] = 0.0f;
+        }
+
+        // Accumulate partial Q*K^T across head_dim strips
+        for (int chunk = 0; chunk < num_hd_chunks; ++chunk) {
+            const int hd_base = chunk * FA_BLOCK_HEAD_DIM;
+            const int hd_len = min(FA_BLOCK_HEAD_DIM, head_dim - hd_base);
+
+            // Cooperative load of Q[FA_BLOCK_M, hd_len]
+            for (int idx = tid; idx < FA_BLOCK_M * hd_len; idx += FA_BLOCK_SIZE) {
+                const int qr = idx / hd_len;
+                const int qc = idx % hd_len;
+                const int abs_qr = q_start + qr;
+                float val = 0.0f;
+                if (abs_qr < total_q) {
+                    const int q_off = (abs_qr * num_heads + head_idx) * head_dim + hd_base + qc;
+                    val = __bfloat162float(Q[q_off]);
+                }
+                lds_Q[qr * FA_BLOCK_HEAD_DIM + qc] = val;
+            }
+
+            // Cooperative load of K[kv_blk_len, hd_len]
+            for (int idx = tid; idx < kv_blk_len * hd_len; idx += FA_BLOCK_SIZE) {
+                const int kr = idx / hd_len;
+                const int kc = idx % hd_len;
+                const int abs_kr = kv_blk_start + kr;
+                const int k_off = (abs_kr * num_heads + head_idx) * head_dim + hd_base + kc;
+                lds_K[kr * FA_BLOCK_HEAD_DIM + kc] = __bfloat162float(K[k_off]);
+            }
+
+            __syncthreads();
+
+            if (q_abs_row < total_q) {
+                for (int d = lane16; d < hd_len; d += FA_THREADS_PER_Q_ROW) {
+                    const float qv = lds_Q[q_local_row * FA_BLOCK_HEAD_DIM + d];
+                    for (int j = 0; j < kv_blk_len; ++j) {
+                        scores[j] += qv * lds_K[j * FA_BLOCK_HEAD_DIM + d];
                     }
                 }
             }
+
+            __syncthreads();
         }
 
-        // ---- Load K tile into LDS (64 x head_dim) ----
-        for (int hdc = 0; hdc < FA_BLOCK_HEAD_DIM; hdc += hd_chunk) {
-            int hd_idx = hdc + (hd_start % FA_BLOCK_HEAD_DIM);
-            if (hd_idx < head_dim) {
-                for (int r = 0; r < FA_BLOCK_N; r += FA_BLOCK_SIZE / 4) {
-                    int k_row = kv_blk_start + r + tid / 4;
-                    if (k_row < total_k) {
-                        int k_offset = k_row * num_heads * head_dim + head_idx * head_dim + hd_idx;
-                        lds_K[r * FA_BLOCK_HEAD_DIM + hd_idx] = __hip_bf16_to_float(K[k_offset]);
-                    }
-                }
-            }
+        // Reduce partial dot products across the 16 lanes owning the same Q row
+        // Safe to call across all active wavefront lanes (16 divides 64)
+        for (int j = 0; j < kv_blk_len; ++j) {
+            scores[j] = subwarp16_reduce_sum(scores[j], DPP_MASK_FULL) * scale;
         }
 
-        __syncthreads();
+        float m_curr = m_prev;
+        float exp_m_diff = 1.0f;
+        float l_curr = 0.0f;
 
-        // ---- Compute QK^T for this tile ----
-        // Each thread computes dot products for its Q rows and head_dim chunk
-        // Simplified: each thread handles one Q row
-        const int my_q_row = lane_id % FA_BLOCK_M;
-        const int q_abs_row = q_start + my_q_row;
-        if (q_abs_row < total_q) {
-            // Compute scores against all KV in this block
-            float scores[FA_BLOCK_N];
-            #pragma unroll
-            for (int j = 0; j < FA_BLOCK_N; ++j) scores[j] = -INFINITY;
-
-            const int valid_kv = min(j < kv_blk_len ? j : -1, 0) + 1;  // simplified
-
-            #pragma unroll
+        if (q_abs_row < total_q && kv_blk_len > 0) {
             for (int j = 0; j < kv_blk_len; ++j) {
-                float sum = 0.0f;
-                #pragma unroll
-                for (int hdc = 0; hdc < hd_chunk && (hd_start + hdc) < head_dim; ++hdc) {
-                    int hd_idx = hd_start + hdc;
-                    sum += lds_Q[my_q_row * FA_BLOCK_HEAD_DIM + hd_idx] *
-                           lds_K[j * FA_BLOCK_HEAD_DIM + hd_idx];
-                }
-                scores[j] = sum * scale;
-            }
-
-            // Online softmax
-            float m_curr = m_prev;
-            #pragma unroll
-            for (int j = 0; j < kv_blk_len; ++j)
                 m_curr = fmaxf(m_curr, scores[j]);
+            }
+            exp_m_diff = (m_prev == -INFINITY) ? 0.0f : expf(m_prev - m_curr);
 
-            float l_curr = 0.0f;
-            #pragma unroll
             for (int j = 0; j < kv_blk_len; ++j) {
-                scores[j] = expf(scores[j] - m_curr);
-                l_curr += scores[j];
+                const float p = expf(scores[j] - m_curr);
+                scores[j] = p;
+                l_curr += p;
             }
 
-            // Update output accumulator: acc = acc * exp(m_prev - m_curr) + scores * V
-            float exp_m_diff = expf(m_prev - m_curr);
-            #pragma unroll
-            for (int i = 0; i < FA_BLOCK_HEAD_DIM; ++i) acc[i] *= exp_m_diff;
+            for (int d = lane16, slot = 0; d < head_dim; d += FA_THREADS_PER_Q_ROW, ++slot) {
+                acc[slot] *= exp_m_diff;
+            }
+        }
 
-            // Load V tile and accumulate
-            // Simplified: load V on the fly
-            for (int j = 0; j < kv_blk_len; ++j) {
-                int v_row = kv_blk_start + j;
-                if (v_row < total_k) {
-                    #pragma unroll
-                    for (int hdc = 0; hdc < hd_chunk && (hd_start + hdc) < head_dim; ++hdc) {
-                        int hd_idx = hd_start + hdc;
-                        int v_offset = v_row * num_heads * head_dim + head_idx * head_dim + hd_idx;
-                        float v_val = __hip_bf16_to_float(V[v_offset]);
-                        acc[hd_idx % FA_BLOCK_HEAD_DIM] += scores[j] * v_val;
+        // Load V in chunks and accumulate P * V
+        for (int chunk = 0; chunk < num_hd_chunks; ++chunk) {
+            const int hd_base = chunk * FA_BLOCK_HEAD_DIM;
+            const int hd_len = min(FA_BLOCK_HEAD_DIM, head_dim - hd_base);
+
+            for (int idx = tid; idx < kv_blk_len * hd_len; idx += FA_BLOCK_SIZE) {
+                const int vr = idx / hd_len;
+                const int vc = idx % hd_len;
+                const int abs_vr = kv_blk_start + vr;
+                const int v_off = (abs_vr * num_heads + head_idx) * head_dim + hd_base + vc;
+                lds_V[vr * FA_BLOCK_HEAD_DIM + vc] = __bfloat162float(V[v_off]);
+            }
+
+            __syncthreads();
+
+            if (q_abs_row < total_q && kv_blk_len > 0) {
+                for (int d = lane16; d < hd_len; d += FA_THREADS_PER_Q_ROW) {
+                    const int full_d = hd_base + d;
+                    const int slot = full_d / FA_THREADS_PER_Q_ROW;
+                    float sum_pv = 0.0f;
+                    for (int j = 0; j < kv_blk_len; ++j) {
+                        sum_pv += scores[j] * lds_V[j * FA_BLOCK_HEAD_DIM + d];
                     }
+                    acc[slot] += sum_pv;
                 }
             }
 
-            m_prev = m_curr;
-            l_prev = l_curr;
+            __syncthreads();
         }
 
-        __syncthreads();
+        if (q_abs_row < total_q && kv_blk_len > 0) {
+            m_prev = m_curr;
+            l_prev = l_prev * exp_m_diff + l_curr;
+        }
     }
 
-    // ---- Store output ----
-    const int my_q_row = lane_id % FA_BLOCK_M;
-    const int q_abs_row = q_start + my_q_row;
+    // Store normalized output
     if (q_abs_row < total_q) {
-        // Normalize by l_prev
-        #pragma unroll
-        for (int hdc = 0; hdc < hd_chunk && (hd_start + hdc) < head_dim; ++hdc) {
-            int hd_idx = hd_start + hdc;
-            float val = acc[hd_idx % FA_BLOCK_HEAD_DIM] / l_prev;
-            int out_offset = q_abs_row * num_heads * head_dim + head_idx * head_dim + hd_idx;
-            Out[out_offset] = __float2bf16_rn(val);
+        const float inv_l = (l_prev > 0.0f) ? (1.0f / l_prev) : 0.0f;
+        for (int d = lane16, slot = 0; d < head_dim; d += FA_THREADS_PER_Q_ROW, ++slot) {
+            const int out_off = (q_abs_row * num_heads + head_idx) * head_dim + d;
+            Out[out_off] = __float2bfloat16(acc[slot] * inv_l);
         }
     }
 }
 
 // ============================================================================
 // Paged decode attention
+// Grid: (num_heads, 1, 1), Block: 256 threads = 4 warps of 64 lanes
+// Each block processes one head across all KV pages; warps partition pages and
+// merge online softmax stats at the end via LDS.
 // ============================================================================
 
 __global__ void flash_attn_paged_decode_kernel(
-    const hip_bf16* __restrict__ q,
-    const hip_bf16* __restrict__ kv_cache,
+    const __hip_bfloat16* __restrict__ q,
+    const __hip_bfloat16* __restrict__ kv_cache,
     const int* __restrict__ block_table,
-    hip_bf16* __restrict__ out,
+    __hip_bfloat16* __restrict__ out,
     int num_heads, int head_dim, int seq_len,
     float scale, int page_size
 ) {
     extern __shared__ float lds_buf[];
-    float* lds_k = lds_buf;
-    float* lds_v = lds_buf + page_size * head_dim;
+    const int head_idx = static_cast<int>(blockIdx.x);
+    if (head_idx >= num_heads || head_dim <= 0 || head_dim > FA_MAX_HEAD_DIM || page_size <= 0) {
+        return;
+    }
 
-    const int tid = threadIdx.x;
-    const int warp_id = tid / FA_WARP_SIZE;
-    const int lane_id = tid % FA_WARP_SIZE;
+    const int tid = static_cast<int>(threadIdx.x);
+    const int warp_id = tid / FA_WARP_SIZE;  // 0..3
+    const int lane_id = tid % FA_WARP_SIZE;  // 0..63
+    constexpr int NUM_WARPS = FA_BLOCK_SIZE / FA_WARP_SIZE;  // 4
 
-    // Each warp handles a group of heads
-    const int heads_per_warp = num_heads / ((FA_BLOCK_SIZE + FA_WARP_SIZE - 1) / FA_WARP_SIZE);
-    const int warp_head_start = warp_id * heads_per_warp;
-    const int warp_head_end = min(warp_head_start + heads_per_warp, num_heads);
+    float* lds_m = lds_buf;                     // [NUM_WARPS]
+    float* lds_l = lds_m + NUM_WARPS;           // [NUM_WARPS]
+    float* lds_acc = lds_l + NUM_WARPS;         // [NUM_WARPS * head_dim]
 
-    // Online softmax for this query (single token, so scalar per head)
-    float m_val = -INFINITY;
-    float l_val = 0.0f;
-    float acc[FA_BLOCK_HEAD_DIM];
-    #pragma unroll
-    for (int i = 0; i < FA_BLOCK_HEAD_DIM; ++i) acc[i] = 0.0f;
+    // Cache query vector elements per lane across head_dim
+    float q_reg[FA_DECODE_MAX_SLOTS];
+    float acc_w[FA_DECODE_MAX_SLOTS];
+    for (int d = lane_id, s = 0; d < head_dim; d += FA_WARP_SIZE, ++s) {
+        q_reg[s] = __bfloat162float(q[head_idx * head_dim + d]);
+        acc_w[s] = 0.0f;
+    }
 
-    // Iterate over KV pages
-    const int num_pages = (seq_len + page_size - 1) / page_size;
+    float m_w = -INFINITY;
+    float l_w = 0.0f;
 
-    for (int p = 0; p < num_pages; ++p) {
-        int phys_page = block_table[p];
+    const int num_pages = (seq_len > 0) ? ((seq_len + page_size - 1) / page_size) : 0;
+
+    for (int p = warp_id; p < num_pages; p += NUM_WARPS) {
+        const int phys_page = block_table[p];
         if (phys_page < 0) continue;
 
-        // Load K page into LDS: [page_size, head_dim]
-        // Each thread loads multiple elements
-        const int elems_per_thread = (page_size * head_dim + FA_BLOCK_SIZE - 1) / FA_BLOCK_SIZE;
-        for (int i = 0; i < elems_per_thread; ++i) {
-            int elem_idx = tid * elems_per_thread + i;
-            if (elem_idx < page_size * head_dim) {
-                int row = elem_idx / head_dim;
-                int col = elem_idx % head_dim;
-                int cache_offset = phys_page * page_size * num_heads * head_dim +
-                                   row * num_heads * head_dim;
-                // kv_cache layout: [num_pages, page_size, num_heads, head_dim]
-                // but block_table maps logical page -> physical page
-                // within page, data is [page_size, num_heads, head_dim]
-                // We need all heads for this position
-                // Simplified: load for our warp's heads only
-                lds_k[row * head_dim + col] = 0.0f;  // placeholder
+        const int page_start = p * page_size;
+        const int valid_tokens = min(page_size, seq_len - page_start);
+
+        for (int r = 0; r < valid_tokens; ++r) {
+            const int kv_base = ((phys_page * page_size + r) * num_heads + head_idx) * head_dim;
+
+            float dot = 0.0f;
+            float v_cache_reg[FA_DECODE_MAX_SLOTS];
+            for (int d = lane_id, s = 0; d < head_dim; d += FA_WARP_SIZE, ++s) {
+                const float kv = __bfloat162float(kv_cache[kv_base + d]);
+                dot += q_reg[s] * kv;
+                v_cache_reg[s] = kv;
+            }
+
+            const float score = warp_reduce_sum(dot, DPP_MASK_FULL) * scale;
+            const float m_new = fmaxf(m_w, score);
+            const float alpha = (m_w == -INFINITY) ? 0.0f : expf(m_w - m_new);
+            const float beta = expf(score - m_new);
+
+            for (int d = lane_id, s = 0; d < head_dim; d += FA_WARP_SIZE, ++s) {
+                acc_w[s] = acc_w[s] * alpha + beta * v_cache_reg[s];
+            }
+
+            l_w = l_w * alpha + beta;
+            m_w = m_new;
+        }
+    }
+
+    // Publish each warp's partial softmax state to LDS
+    if (lane_id == 0) {
+        lds_m[warp_id] = m_w;
+        lds_l[warp_id] = l_w;
+    }
+    for (int d = lane_id, s = 0; d < head_dim; d += FA_WARP_SIZE, ++s) {
+        lds_acc[warp_id * head_dim + d] = acc_w[s];
+    }
+
+    __syncthreads();
+
+    // Warp 0 reduces across the 4 warps and writes final output
+    if (warp_id == 0) {
+        float m_tot = -INFINITY;
+        for (int w = 0; w < NUM_WARPS; ++w) {
+            m_tot = fmaxf(m_tot, lds_m[w]);
+        }
+
+        float l_tot = 0.0f;
+        float weights[NUM_WARPS];
+        for (int w = 0; w < NUM_WARPS; ++w) {
+            if (lds_l[w] > 0.0f && lds_m[w] > -INFINITY) {
+                weights[w] = expf(lds_m[w] - m_tot);
+                l_tot += lds_l[w] * weights[w];
+            } else {
+                weights[w] = 0.0f;
             }
         }
 
-        __syncthreads();
-
-        // Compute attention scores for our heads
-        // ... (simplified structural version)
-
-        __syncthreads();
+        const float inv_l = (l_tot > 0.0f) ? (1.0f / l_tot) : 0.0f;
+        for (int d = lane_id; d < head_dim; d += FA_WARP_SIZE) {
+            float sum = 0.0f;
+            for (int w = 0; w < NUM_WARPS; ++w) {
+                sum += lds_acc[w * head_dim + d] * weights[w];
+            }
+            out[head_idx * head_dim + d] = __float2bfloat16(sum * inv_l);
+        }
     }
-
-    // Store output for our heads
-    // ... (simplified)
 }
 
 // ============================================================================
@@ -282,34 +334,41 @@ __global__ void flash_attn_paged_decode_kernel(
 // ============================================================================
 
 hipError_t DecodeGraph::capture(
-    const hip_bf16* q, const hip_bf16* kv_cache, const int* block_table,
-    hip_bf16* out, int num_heads, int head_dim, int seq_len,
-    float scale, int page_size, hipStream_t stream
+    const __hip_bfloat16* q, const __hip_bfloat16* kv_cache, const int* block_table,
+    __hip_bfloat16* out, int num_heads, int head_dim, int seq_len,
+    float scale, int page_size, hipStream_t capture_stream
 ) {
-    this->stream = stream;
+    if (!q || !kv_cache || !block_table || !out ||
+        num_heads <= 0 || head_dim <= 0 || head_dim > FA_MAX_HEAD_DIM || page_size <= 0) {
+        return hipErrorInvalidValue;
+    }
 
-    hipError_t err = hipStreamBeginCapture(stream, hipStreamCaptureModeGlobal);
+    destroy();
+    this->stream = capture_stream;
+
+    hipError_t err = hipStreamBeginCapture(capture_stream, hipStreamCaptureModeGlobal);
     if (err != hipSuccess) return err;
 
-    dim3 block(FA_BLOCK_SIZE);
-    dim3 grid(1);
-
-    size_t lds_bytes = 2 * page_size * head_dim * sizeof(float);
-
-    hipLaunchKernelGGL(
-        (const void*)flash_attn_paged_decode_kernel,
-        grid, block,
-        reinterpret_cast<void**>(const_cast<hip_bf16**>(&q)),
-        lds_bytes, stream,
-        q, kv_cache, block_table, out,
-        num_heads, head_dim, seq_len, scale, page_size
+    err = launch_flash_attn_paged_decode(
+        q, kv_cache, block_table, out, num_heads, head_dim, seq_len,
+        scale, page_size, capture_stream
     );
+    if (err != hipSuccess) {
+        hipGraph_t aborted = nullptr;
+        hipStreamEndCapture(capture_stream, &aborted);
+        if (aborted) hipGraphDestroy(aborted);
+        return err;
+    }
 
-    err = hipStreamEndCapture(stream, &graph);
+    err = hipStreamEndCapture(capture_stream, &graph);
     if (err != hipSuccess) return err;
 
     err = hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0);
-    if (err != hipSuccess) return err;
+    if (err != hipSuccess) {
+        hipGraphDestroy(graph);
+        graph = nullptr;
+        return err;
+    }
 
     captured = true;
     return hipSuccess;
@@ -321,8 +380,14 @@ hipError_t DecodeGraph::launch() {
 }
 
 void DecodeGraph::destroy() {
-    if (exec) hipGraphExecDestroy(exec);
-    if (graph) hipGraphDestroy(graph);
+    if (exec) {
+        hipGraphExecDestroy(exec);
+        exec = nullptr;
+    }
+    if (graph) {
+        hipGraphDestroy(graph);
+        graph = nullptr;
+    }
     captured = false;
 }
 
@@ -331,45 +396,59 @@ void DecodeGraph::destroy() {
 // ============================================================================
 
 hipError_t launch_flash_attn_forward(
-    const hip_bf16* Q, const hip_bf16* K, const hip_bf16* V,
-    hip_bf16* Out, int total_q, int total_k, int num_heads, int head_dim,
+    const __hip_bfloat16* Q, const __hip_bfloat16* K, const __hip_bfloat16* V,
+    __hip_bfloat16* Out, int total_q, int total_k, int num_heads, int head_dim,
     float scale, hipStream_t stream
 ) {
+    if (!Q || !K || !V || !Out || total_q <= 0 || total_k < 0 ||
+        num_heads <= 0 || head_dim <= 0 || head_dim > FA_MAX_HEAD_DIM) {
+        return hipErrorInvalidValue;
+    }
+
     dim3 block(FA_BLOCK_SIZE);
     dim3 grid(
-        (total_q + FA_BLOCK_M - 1) / FA_BLOCK_M,
-        (total_k + FA_BLOCK_N - 1) / FA_BLOCK_N,
-        num_heads
+        static_cast<unsigned int>((total_q + FA_BLOCK_M - 1) / FA_BLOCK_M),
+        static_cast<unsigned int>(num_heads),
+        1
     );
 
-    // LDS: Q_tile + K_tile + V_tile (in float for computation)
+    // LDS: Q_tile + K_tile + V_tile
     size_t lds_bytes = (FA_BLOCK_M * FA_BLOCK_HEAD_DIM +
                         FA_BLOCK_N * FA_BLOCK_HEAD_DIM +
                         FA_BLOCK_N * FA_BLOCK_HEAD_DIM) * sizeof(float);
 
-    return hipLaunchKernelGGL(
-        (const void*)flash_attn_forward_kernel,
-        grid, block, nullptr, lds_bytes, stream,
+    hipLaunchKernelGGL(
+        flash_attn_forward_kernel,
+        grid, block, lds_bytes, stream,
         Q, K, V, Out, total_q, total_k, num_heads, head_dim, scale
     );
+    return hipGetLastError();
 }
 
 hipError_t launch_flash_attn_paged_decode(
-    const hip_bf16* q, const hip_bf16* kv_cache, const int* block_table,
-    hip_bf16* out, int num_heads, int head_dim, int seq_len,
+    const __hip_bfloat16* q, const __hip_bfloat16* kv_cache, const int* block_table,
+    __hip_bfloat16* out, int num_heads, int head_dim, int seq_len,
     float scale, int page_size, hipStream_t stream
 ) {
+    if (!q || !kv_cache || !block_table || !out ||
+        num_heads <= 0 || head_dim <= 0 || head_dim > FA_MAX_HEAD_DIM ||
+        seq_len < 0 || page_size <= 0) {
+        return hipErrorInvalidValue;
+    }
+
+    constexpr int NUM_WARPS = FA_BLOCK_SIZE / FA_WARP_SIZE;
     dim3 block(FA_BLOCK_SIZE);
-    dim3 grid(1);
+    dim3 grid(static_cast<unsigned int>(num_heads));
 
-    size_t lds_bytes = 2 * page_size * head_dim * sizeof(float);
+    size_t lds_bytes = (2 * NUM_WARPS + NUM_WARPS * head_dim) * sizeof(float);
 
-    return hipLaunchKernelGGL(
-        (const void*)flash_attn_paged_decode_kernel,
-        grid, block, nullptr, lds_bytes, stream,
+    hipLaunchKernelGGL(
+        flash_attn_paged_decode_kernel,
+        grid, block, lds_bytes, stream,
         q, kv_cache, block_table, out,
         num_heads, head_dim, seq_len, scale, page_size
     );
+    return hipGetLastError();
 }
 
 } // namespace nexus::cdna3

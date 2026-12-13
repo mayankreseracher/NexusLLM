@@ -1,3 +1,11 @@
+Red Panda License v1.0 (December 2026)
+
+Copyright (c) 2026 Mayank (GitHub: mayankreseracher). All rights reserved.
+Source-available license. See LICENSE at the repository root for full terms,
+including restrictions on use in Restricted Regions.
+
+---
+
 # CDNA3 (MI300X) HIP Kernel Suite
 
 Optimized HIP kernels for AMD CDNA3 (MI300X / gfx942) that close the GPU utilization gap

@@ -1,5 +1,15 @@
+/*
+ * Red Panda License v1.0 (December 2026)
+ * Copyright (c) 2026 Mayank (GitHub: mayankreseracher)
+ * All rights reserved.
+ *
+ * Source-available license. See LICENSE at the repository root for full
+ * terms, including restrictions on use in Restricted Regions.
+ */
+
 #pragma once
 
+#include <hip/hip_bf16.h>
 #include <hip/hip_fp16.h>
 #include <hip/hip_runtime.h>
 
@@ -11,45 +21,45 @@ namespace nexus::cdna3 {
 // Kernels: RMSNorm, RoPE, residual add, sampling
 // ============================================================================
 
-// RMSNorm: y = alpha * x / sqrt(mean(x^2) + eps) * weight + bias
+// RMSNorm: per-row y = x / sqrt(mean(x^2) + eps) * weight
 __global__ void rmsnorm_kernel(
-    const hip_bf16* __restrict__ x,
-    const hip_bf16* __restrict__ weight,
-    hip_bf16* __restrict__ y,
+    const __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ weight,
+    __hip_bfloat16* __restrict__ y,
     int num_elements, int hidden_dim,
     float eps
 );
 
 // Fused: RMSNorm + residual add: y = rmsnorm(x) + residual
 __global__ void rmsnorm_residual_kernel(
-    const hip_bf16* __restrict__ x,
-    const hip_bf16* __restrict__ residual,
-    const hip_bf16* __restrict__ weight,
-    hip_bf16* __restrict__ y,
+    const __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ residual,
+    const __hip_bfloat16* __restrict__ weight,
+    __hip_bfloat16* __restrict__ y,
     int num_elements, int hidden_dim,
     float eps
 );
 
-// RoPE: rotate pairs of elements by angle = position * freq
+// RoPE: rotate pairs (x[2i], x[2i+1]) by angle = position * freq
 __global__ void rope_kernel(
-    hip_bf16* __restrict__ x,
+    __hip_bfloat16* __restrict__ x,
     int num_tokens, int num_heads, int head_dim,
     float theta_base, int max_seq_len
 );
 
-// Fused: RoPE + residual add
+// Fused: RoPE + residual add: x = rope(x) + residual
 __global__ void rope_residual_kernel(
-    hip_bf1d* __restrict__ x,
-    const hip_bf16* __restrict__ residual,
+    __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ residual,
     int num_tokens, int num_heads, int head_dim,
     float theta_base, int max_seq_len
 );
 
 // Fused: residual add only: y = x + residual
 __global__ void residual_add_kernel(
-    const hip_bf16* __restrict__ x,
-    const hip_bf16* __restrict__ residual,
-    hip_bf16* __restrict__ y,
+    const __hip_bfloat16* __restrict__ x,
+    const __hip_bfloat16* __restrict__ residual,
+    __hip_bfloat16* __restrict__ y,
     int num_elements
 );
 
@@ -64,6 +74,44 @@ __global__ void sampling_kernel(
 );
 
 // ============================================================================
+// Host launchers
+// ============================================================================
+
+hipError_t launch_rmsnorm(
+    const __hip_bfloat16* x, const __hip_bfloat16* weight, __hip_bfloat16* y,
+    int num_elements, int hidden_dim, float eps, hipStream_t stream = 0
+);
+
+hipError_t launch_rmsnorm_residual(
+    const __hip_bfloat16* x, const __hip_bfloat16* residual,
+    const __hip_bfloat16* weight, __hip_bfloat16* y,
+    int num_elements, int hidden_dim, float eps, hipStream_t stream = 0
+);
+
+hipError_t launch_rope(
+    __hip_bfloat16* x, int num_tokens, int num_heads, int head_dim,
+    float theta_base, int max_seq_len, hipStream_t stream = 0
+);
+
+hipError_t launch_rope_residual(
+    __hip_bfloat16* x, const __hip_bfloat16* residual,
+    int num_tokens, int num_heads, int head_dim,
+    float theta_base, int max_seq_len, hipStream_t stream = 0
+);
+
+hipError_t launch_residual_add(
+    const __hip_bfloat16* x, const __hip_bfloat16* residual, __hip_bfloat16* y,
+    int num_elements, hipStream_t stream = 0
+);
+
+hipError_t launch_sampling(
+    const float* logits, int* sampled_tokens,
+    int num_tokens, int vocab_size,
+    float temperature, float top_p, int top_k,
+    unsigned int* rng_state, hipStream_t stream = 0
+);
+
+// ============================================================================
 // Config
 // ============================================================================
 
@@ -75,7 +123,7 @@ struct FusedOpsConfig {
 };
 
 // Tile structure:
-//   - Block(256 threads), each thread processes 8 elements (4x128-bit loads)
+//   - Block(256 threads), each thread processes 8 elements (1x128-bit load)
 //   - Vector loads: 128-bit = 8 BF16 = 16 bytes per instruction
 //   - 256 threads * 16 bytes = 4KB per wave = 32 cache lines
 //   - Streaming store hint to bypass L1 for write-only outputs
