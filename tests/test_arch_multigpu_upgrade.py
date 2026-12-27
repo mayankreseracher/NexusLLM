@@ -17,6 +17,9 @@ def test_multigpu_cuda_abi_probe():
     active_papers = eng.configure_research_suite(True)
     assert active_papers >= 145
     assert eng.get_total_wired_paper_count() >= 210
+    hs = eng.get_hybrid_stats()
+    assert hasattr(hs, "predictive_prefetches") and hasattr(hs, "elastic_expansions")
+    assert hasattr(hs, "pinned_dma_active") and hasattr(hs, "dual_stream_overlap_active")
 
 
 def test_universal_loader_kimi_glm_minimax(tmp_path):

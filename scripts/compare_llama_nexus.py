@@ -159,13 +159,13 @@ def run_nexus_llm(
             "wired_papers": wired_papers,
         }
 
-    hs = eng.get_hybrid_stats()
     eos_id = tok.eos_token_id if tok.eos_token_id >= 0 else 248046
     warm_ids = tok.encode(format_chatml("Say ok."), add_bos=False)
     _ = eng.generate_tokens(warm_ids, max_new_tokens=16, temperature=0.0, eos_token_id=eos_id)
     res = eng.generate_tokens(prompt_ids, max_new_tokens=max_tokens, temperature=0.0, eos_token_id=eos_id)
     elapsed_s = time.perf_counter() - t0
     ans = tok.decode(res.tokens).strip()
+    hs = eng.get_hybrid_stats()
 
     status = "ok"
     if not ans or res.generated_count == 0:
@@ -174,13 +174,21 @@ def run_nexus_llm(
         status = f"timeout_{timeout_sec}s"
 
     return {
-        "engine": "NexusLLM SAEE (1.1 GiB VRAM)" if saee else f"NexusLLM Hybrid (reserve={vram_reserve_mb} MiB)",
+        "engine": "NexusLLM (Unified Self-Optimizing Elastic Engine)",
         "status": status,
         "wall_time_s": round(elapsed_s, 3),
         "load_ms": round(hs.load_time_ms, 2),
         "vram_used_mib": round(hs.vram_weights_mb + hs.vram_state_mb, 1),
         "vram_free_mib": round(hs.vram_free_after_load_mb, 1),
         "vram_saved_pct": round(hs.vram_reduction_pct, 1),
+        "gpu_moe_layers": int(hs.gpu_moe_layers),
+        "overflow_moe_layers": int(hs.cpu_overflow_moe_layers),
+        "hot_expert_slots": int(hs.hot_expert_cache_slots),
+        "predictive_prefetches": int(hs.predictive_prefetches),
+        "predictive_hits": int(hs.predictive_hits),
+        "elastic_expansions": int(hs.elastic_expansions),
+        "pinned_dma_active": bool(hs.pinned_dma_active),
+        "dual_stream_overlap_active": bool(hs.dual_stream_overlap_active),
         "prompt_tokens": len(prompt_ids),
         "prefill_tps": round(res.prefill_tps, 2),
         "generated_tokens": int(res.generated_count),
@@ -207,20 +215,22 @@ def main() -> int:
     chatml = format_chatml(CODING_PROMPT)
     results = []
 
-    print(f"[Harness] 1/3 Running llama.cpp (-ngl 28, ChatML, timeout={args.timeout}s)...")
+    print(f"[Harness] 1/2 Running llama.cpp (-ngl 28, ChatML, timeout={args.timeout}s)...")
     r_llama = run_llama_cpp(args.llama_bin, args.gguf, chatml, args.max_tokens, args.max_ctx, 28, args.timeout)
     print(f"  -> status={r_llama['status']}, gen={r_llama['generated_tokens']} toks, decode={r_llama['decode_tps']} tok/s, wall={r_llama['wall_time_s']}s")
     results.append(r_llama)
 
-    print(f"[Harness] 2/3 Running NexusLLM Hybrid (timeout={args.timeout}s)...")
+    print(f"[Harness] 2/2 Running Unified Self-Optimizing NexusLLM Engine (timeout={args.timeout}s)...")
     r_nex = run_nexus_llm(args.gguf, chatml, args.max_tokens, args.max_ctx, False, 448, args.timeout)
-    print(f"  -> status={r_nex['status']}, gen={r_nex['generated_tokens']} toks, decode={r_nex['decode_tps']} tok/s, vram={r_nex.get('vram_used_mib')} MiB, papers={r_nex.get('wired_papers')}, wall={r_nex['wall_time_s']}s")
+    print(
+        f"  -> status={r_nex['status']}, gen={r_nex['generated_tokens']} toks, "
+        f"decode={r_nex['decode_tps']} tok/s, vram={r_nex.get('vram_used_mib')} MiB "
+        f"({r_nex.get('vram_saved_pct')}% saved), prefetches={r_nex.get('predictive_prefetches')}, "
+        f"pred_hits={r_nex.get('predictive_hits')}, elastic_exp={r_nex.get('elastic_expansions')}, "
+        f"dma={r_nex.get('pinned_dma_active')}, overlap={r_nex.get('dual_stream_overlap_active')}, "
+        f"wall={r_nex['wall_time_s']}s"
+    )
     results.append(r_nex)
-
-    print(f"[Harness] 3/3 Running NexusLLM SAEE Mode (timeout={args.timeout}s)...")
-    r_saee = run_nexus_llm(args.gguf, chatml, args.max_tokens, args.max_ctx, True, 448, args.timeout)
-    print(f"  -> status={r_saee['status']}, gen={r_saee['generated_tokens']} toks, decode={r_saee['decode_tps']} tok/s, vram={r_saee.get('vram_used_mib')} MiB, papers={r_saee.get('wired_papers')}, wall={r_saee['wall_time_s']}s")
-    results.append(r_saee)
 
     if args.out_json:
         args.out_json.parent.mkdir(parents=True, exist_ok=True)

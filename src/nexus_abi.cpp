@@ -1479,6 +1479,11 @@ NEXUS_API void nexus_get_hybrid_stats(NexusEngineHandle engine, NexusHybridStats
     out_stats->hot_expert_cache_slots = st.hot_expert_cache_slots;
     out_stats->model_total_bytes = st.model_total_bytes;
     out_stats->vram_reduction_pct = st.vram_reduction_pct;
+    out_stats->predictive_prefetches = st.predictive_prefetches;
+    out_stats->predictive_hits = st.predictive_hits;
+    out_stats->elastic_expansions = st.elastic_expansions;
+    out_stats->pinned_dma_active = st.pinned_dma_active;
+    out_stats->dual_stream_overlap_active = st.dual_stream_overlap_active;
 }
 
 NEXUS_API int32_t nexus_get_cuda_device_count(void) {

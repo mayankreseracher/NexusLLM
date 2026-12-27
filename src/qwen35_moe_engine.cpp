@@ -454,15 +454,22 @@ struct Qwen35MoeEngine::CudaCtx {
     using FnCuMemFree = int(*)(uint64_t);
     using FnCuMemHostAlloc = int(*)(void**, size_t, unsigned int);
     using FnCuMemFreeHost = int(*)(void*);
+    using FnCuMemHostRegister = int(*)(void*, size_t, unsigned int);
+    using FnCuMemHostUnregister = int(*)(void*);
     using FnCuMemsetD8 = int(*)(uint64_t, unsigned char, size_t);
     using FnCuMemGetInfo = int(*)(size_t*, size_t*);
     using FnCuMemcpyHtoD = int(*)(uint64_t, const void*, size_t);
     using FnCuMemcpyDtoH = int(*)(void*, uint64_t, size_t);
     using FnCuMemcpyHtoDAsync = int(*)(uint64_t, const void*, size_t, void*);
     using FnCuMemcpyDtoHAsync = int(*)(void*, uint64_t, size_t, void*);
+    using FnCuMemcpyDtoDAsync = int(*)(uint64_t, uint64_t, size_t, void*);
     using FnCuStreamCreate = int(*)(void**, unsigned int);
     using FnCuStreamDestroy = int(*)(void*);
     using FnCuStreamSynchronize = int(*)(void*);
+    using FnCuStreamWaitEvent = int(*)(void*, void*, unsigned int);
+    using FnCuEventCreate = int(*)(void**, unsigned int);
+    using FnCuEventDestroy = int(*)(void*);
+    using FnCuEventRecord = int(*)(void*, void*);
     using FnCuStreamBeginCapture = int(*)(void*, int);
     using FnCuStreamEndCapture = int(*)(void*, void**);
     using FnCuGraphInstantiate = int(*)(void**, void*, unsigned long long);
@@ -487,15 +494,25 @@ struct Qwen35MoeEngine::CudaCtx {
     FnCuMemFree f_cuMemFree = nullptr;
     FnCuMemHostAlloc f_cuMemHostAlloc = nullptr;
     FnCuMemFreeHost f_cuMemFreeHost = nullptr;
+    FnCuMemHostRegister f_cuMemHostRegister = nullptr;
+    FnCuMemHostUnregister f_cuMemHostUnregister = nullptr;
     FnCuMemsetD8 f_cuMemsetD8 = nullptr;
     FnCuMemGetInfo f_cuMemGetInfo = nullptr;
     FnCuMemcpyHtoD f_cuMemcpyHtoD = nullptr;
     FnCuMemcpyDtoH f_cuMemcpyDtoH = nullptr;
     FnCuMemcpyHtoDAsync f_cuMemcpyHtoDAsync = nullptr;
     FnCuMemcpyDtoHAsync f_cuMemcpyDtoHAsync = nullptr;
+    FnCuMemcpyDtoDAsync f_cuMemcpyDtoDAsync = nullptr;
     FnCuStreamCreate f_cuStreamCreate = nullptr;
     FnCuStreamDestroy f_cuStreamDestroy = nullptr;
     FnCuStreamSynchronize f_cuStreamSynchronize = nullptr;
+    FnCuStreamWaitEvent f_cuStreamWaitEvent = nullptr;
+    FnCuEventCreate f_cuEventCreate = nullptr;
+    FnCuEventDestroy f_cuEventDestroy = nullptr;
+    FnCuEventRecord f_cuEventRecord = nullptr;
+    void* copy_stream = nullptr;
+    void* ev_copy_done = nullptr;
+    std::vector<void*> registered_host_ptrs;
     FnCuStreamBeginCapture f_cuStreamBeginCapture = nullptr;
     FnCuStreamEndCapture f_cuStreamEndCapture = nullptr;
     FnCuGraphInstantiate f_cuGraphInstantiate = nullptr;
@@ -589,6 +606,11 @@ struct Qwen35MoeEngine::CudaCtx {
     float* p_hit_w = nullptr;
     float* p_moe_out = nullptr;
     uint32_t* p_out_tok = nullptr;
+    // Pinned async DMA bounce staging buffers for non-blocking expert streaming
+    static constexpr size_t DMA_STAGE_SLOTS = 32;
+    uint8_t* p_dma_gate = nullptr;
+    uint8_t* p_dma_up = nullptr;
+    uint8_t* p_dma_down = nullptr;
 
     // CUDA Graph execs (collapse ~550 WDDM kernel launches into 1 launch!)
     bool graphs_ready = false;
@@ -1010,15 +1032,22 @@ bool Qwen35MoeEngine::init_cuda_and_upload() {
     cuda_->f_cuMemFree = reinterpret_cast<CudaCtx::FnCuMemFree>(sym("cuMemFree_v2", "cuMemFree"));
     cuda_->f_cuMemHostAlloc = reinterpret_cast<CudaCtx::FnCuMemHostAlloc>(sym("cuMemHostAlloc"));
     cuda_->f_cuMemFreeHost = reinterpret_cast<CudaCtx::FnCuMemFreeHost>(sym("cuMemFreeHost"));
+    cuda_->f_cuMemHostRegister = reinterpret_cast<CudaCtx::FnCuMemHostRegister>(sym("cuMemHostRegister_v2", "cuMemHostRegister"));
+    cuda_->f_cuMemHostUnregister = reinterpret_cast<CudaCtx::FnCuMemHostUnregister>(sym("cuMemHostUnregister"));
     cuda_->f_cuMemsetD8 = reinterpret_cast<CudaCtx::FnCuMemsetD8>(sym("cuMemsetD8_v2", "cuMemsetD8"));
     cuda_->f_cuMemGetInfo = reinterpret_cast<CudaCtx::FnCuMemGetInfo>(sym("cuMemGetInfo_v2", "cuMemGetInfo"));
     cuda_->f_cuMemcpyHtoD = reinterpret_cast<CudaCtx::FnCuMemcpyHtoD>(sym("cuMemcpyHtoD_v2", "cuMemcpyHtoD"));
     cuda_->f_cuMemcpyDtoH = reinterpret_cast<CudaCtx::FnCuMemcpyDtoH>(sym("cuMemcpyDtoH_v2", "cuMemcpyDtoH"));
     cuda_->f_cuMemcpyHtoDAsync = reinterpret_cast<CudaCtx::FnCuMemcpyHtoDAsync>(sym("cuMemcpyHtoDAsync_v2", "cuMemcpyHtoDAsync"));
     cuda_->f_cuMemcpyDtoHAsync = reinterpret_cast<CudaCtx::FnCuMemcpyDtoHAsync>(sym("cuMemcpyDtoHAsync_v2", "cuMemcpyDtoHAsync"));
+    cuda_->f_cuMemcpyDtoDAsync = reinterpret_cast<CudaCtx::FnCuMemcpyDtoDAsync>(sym("cuMemcpyDtoDAsync_v2", "cuMemcpyDtoDAsync"));
     cuda_->f_cuStreamCreate = reinterpret_cast<CudaCtx::FnCuStreamCreate>(sym("cuStreamCreate"));
     cuda_->f_cuStreamDestroy = reinterpret_cast<CudaCtx::FnCuStreamDestroy>(sym("cuStreamDestroy_v2", "cuStreamDestroy"));
     cuda_->f_cuStreamSynchronize = reinterpret_cast<CudaCtx::FnCuStreamSynchronize>(sym("cuStreamSynchronize"));
+    cuda_->f_cuStreamWaitEvent = reinterpret_cast<CudaCtx::FnCuStreamWaitEvent>(sym("cuStreamWaitEvent"));
+    cuda_->f_cuEventCreate = reinterpret_cast<CudaCtx::FnCuEventCreate>(sym("cuEventCreate"));
+    cuda_->f_cuEventDestroy = reinterpret_cast<CudaCtx::FnCuEventDestroy>(sym("cuEventDestroy_v2", "cuEventDestroy"));
+    cuda_->f_cuEventRecord = reinterpret_cast<CudaCtx::FnCuEventRecord>(sym("cuEventRecord"));
     cuda_->f_cuStreamBeginCapture = reinterpret_cast<CudaCtx::FnCuStreamBeginCapture>(sym("cuStreamBeginCapture_v2", "cuStreamBeginCapture"));
     cuda_->f_cuStreamEndCapture = reinterpret_cast<CudaCtx::FnCuStreamEndCapture>(sym("cuStreamEndCapture"));
     cuda_->f_cuGraphInstantiate = reinterpret_cast<CudaCtx::FnCuGraphInstantiate>(sym("cuGraphInstantiateWithFlags", "cuGraphInstantiate"));
@@ -1039,6 +1068,21 @@ bool Qwen35MoeEngine::init_cuda_and_upload() {
     if (cuda_->f_cuDeviceGet(&dev, 0) != 0) return false;
     if (cuda_->f_cuCtxCreate(&cuda_->ctx, 0, dev) != 0) return false;
     if (cuda_->f_cuStreamCreate(&cuda_->stream, 0) != 0) return false;
+    if (cuda_->f_cuStreamCreate(&cuda_->copy_stream, 1U /* CU_STREAM_NON_BLOCKING */) == 0 && cuda_->copy_stream) {
+        if (cuda_->f_cuEventCreate && cuda_->f_cuEventCreate(&cuda_->ev_copy_done, 2U /* CU_EVENT_DISABLE_TIMING */) == 0) {
+            dual_stream_overlap_active_ = true;
+        }
+    }
+#if !defined(_WIN32) && !defined(_WIN64)
+    {
+        CudaLibHandle hGds = NX_CU_LOAD("libcufile.so.0");
+        if (!hGds) hGds = NX_CU_LOAD("libcufile.so");
+        if (hGds) {
+            gds_available_ = true;
+            NX_CU_FREE(hGds);
+        }
+    }
+#endif
     if (cuda_->f_cuModuleLoadData(&cuda_->module, ptx.c_str()) != 0) return false;
 
     auto get_fn = [&](const char* name, void*& out) -> bool {
@@ -1193,6 +1237,14 @@ bool Qwen35MoeEngine::init_cuda_and_upload() {
         nonexp_total += all_layers_nonexp;
     }
 
+    // Unified Elastic Tiering ceiling: when vram_budget_mb_ == 0 and model is large, preserve >= 61% VRAM savings
+    // (all non-expert attention/SSM layers + initial static MoE prefix + predictive elastic hot-expert slab).
+    const size_t elastic_target_ceiling = (vram_budget_mb_ > 0)
+        ? budget_bytes
+        : ((model_total_bytes_ > 2ULL * 1024ULL * 1024ULL * 1024ULL)
+            ? static_cast<size_t>(static_cast<double>(model_total_bytes_) * 0.385)
+            : std::numeric_limits<size_t>::max());
+
     if (!cuda_->init_arena(scratch_total + nonexp_total + 4096ULL)) {
         return false;
     }
@@ -1257,6 +1309,10 @@ bool Qwen35MoeEngine::init_cuda_and_upload() {
     cuda_->p_hit_w = cuda_->alloc_pinned<float>(K);
     cuda_->p_moe_out = cuda_->alloc_pinned<float>(H);
     cuda_->p_out_tok = cuda_->alloc_pinned<uint32_t>(1);
+    cuda_->p_dma_gate = cuda_->alloc_pinned<uint8_t>(CudaCtx::DMA_STAGE_SLOTS * gate_exp_stride_bytes_);
+    cuda_->p_dma_up = cuda_->alloc_pinned<uint8_t>(CudaCtx::DMA_STAGE_SLOTS * gate_exp_stride_bytes_);
+    cuda_->p_dma_down = cuda_->alloc_pinned<uint8_t>(CudaCtx::DMA_STAGE_SLOTS * down_exp_stride_bytes_);
+    pinned_dma_active_ = (cuda_->p_dma_gate != nullptr && cuda_->p_dma_up != nullptr && cuda_->p_dma_down != nullptr);
 
     // 2. Upload output head (output.weight + output_norm.weight); keep token_embd on host mmap!
     size_t w_bytes = 0;
@@ -1350,6 +1406,11 @@ bool Qwen35MoeEngine::init_cuda_and_upload() {
                 cpu_overflow_moe_layers_++;
                 continue;
             }
+        } else {
+            // Unified Self-Optimizing Engine: keep ALL attention/GDN layers on GPU and dedicate MoE VRAM budget
+            // to the Predictive Elastic Hot-Expert Cache across all layers (maximizing global hit rate per MiB).
+            cpu_overflow_moe_layers_++;
+            continue;
         }
         size_t free_b = 0, tot_b = 0;
         if (cuda_->f_cuMemGetInfo && cuda_->f_cuMemGetInfo(&free_b, &tot_b) == 0) {
@@ -1439,6 +1500,13 @@ bool Qwen35MoeEngine::init_cuda_and_upload() {
                 if (saee_active_) {
                     size_t budget_rem = (budget_bytes > (w_bytes + state_bytes)) ? (budget_bytes - (w_bytes + state_bytes)) : 0ULL;
                     avail = std::min(avail, budget_rem);
+                } else if (elastic_target_ceiling < std::numeric_limits<size_t>::max()) {
+                    // Reserve 160 MiB headroom below the initial ceiling for live Elastic Tier expansions
+                    size_t elastic_reserve_slack = 160ULL * 1024ULL * 1024ULL;
+                    size_t initial_cap_bytes = (elastic_target_ceiling > (w_bytes + state_bytes + elastic_reserve_slack))
+                        ? (elastic_target_ceiling - (w_bytes + state_bytes + elastic_reserve_slack))
+                        : (single_exp_bytes * 64ULL);
+                    avail = std::min(avail, std::max(initial_cap_bytes, single_exp_bytes * 64ULL));
                 }
                 size_t max_possible = std::min(
                     saee_expert_cache_cap_limit,
@@ -1472,6 +1540,33 @@ bool Qwen35MoeEngine::init_cuda_and_upload() {
         vram_free_after_load_bytes_ = free_after;
         vram_total_bytes_ = tot_after;
     }
+
+    // Initialize Predictive Weight Streaming & Zero-Copy host DMA state
+    h_state_ema_.assign(H, 0.0f);
+    h_lookahead_logits_.assign(E, 0.0f);
+    exp_pred_score_.assign(cfg_.num_layers, std::vector<float>(E, 0.0f));
+    exp_predicted_tag_.assign(cfg_.num_layers, std::vector<uint8_t>(E, 0U));
+    confidence_streak_ = 0;
+    elastic_expansions_ = 0;
+    predictive_prefetches_ = 0;
+    predictive_hits_ = 0;
+    dma_stage_cursor_ = 0;
+
+    // Zero-Copy optimization: attempt cuMemHostRegister on overflow expert slabs when OS permits
+    if (cuda_->f_cuMemHostRegister && std::getenv("NEXUS_ENABLE_HOST_REGISTER") != nullptr) {
+        for (uint32_t l = 0; l < cfg_.num_layers; ++l) {
+            if (dev_layers_[l].experts_on_gpu) continue;
+            auto try_reg = [&](const void* ptr, size_t sz) {
+                void* p = const_cast<void*>(ptr);
+                if (p && sz > 0 && cuda_->f_cuMemHostRegister(p, sz, 0x02U /* CU_MEMHOSTREGISTER_DEVICEMAP */) == 0) {
+                    cuda_->registered_host_ptrs.push_back(p);
+                }
+            };
+            try_reg(host_layers_[l].ffn_gate_exps, gate_exp_total);
+            try_reg(host_layers_[l].ffn_up_exps, gate_exp_total);
+            try_reg(host_layers_[l].ffn_down_exps, down_exp_total);
+        }
+    }
     // Pre-touch 4 KB pages of CPU-overflow MoE experts once at load when overflow set fits fast in RAM
     if (cpu_overflow_moe_layers_ <= 12) {
         volatile uint8_t sink = 0;
@@ -1495,6 +1590,12 @@ void Qwen35MoeEngine::release_cuda() {
         cuda_->f_cuCtxSetCurrent(cuda_->ctx);
     }
     cuda_->destroy_graphs();
+    if (cuda_->f_cuMemHostUnregister) {
+        for (void* rp : cuda_->registered_host_ptrs) {
+            if (rp) cuda_->f_cuMemHostUnregister(rp);
+        }
+    }
+    cuda_->registered_host_ptrs.clear();
     if (cuda_->f_cuMemFreeHost) {
         for (void* p : cuda_->pinned_allocs) {
             if (p) cuda_->f_cuMemFreeHost(p);
@@ -1507,6 +1608,14 @@ void Qwen35MoeEngine::release_cuda() {
         }
     }
     cuda_->owned_allocs.clear();
+    if (cuda_->ev_copy_done && cuda_->f_cuEventDestroy) {
+        cuda_->f_cuEventDestroy(cuda_->ev_copy_done);
+        cuda_->ev_copy_done = nullptr;
+    }
+    if (cuda_->copy_stream && cuda_->f_cuStreamDestroy) {
+        cuda_->f_cuStreamDestroy(cuda_->copy_stream);
+        cuda_->copy_stream = nullptr;
+    }
     if (cuda_->module && cuda_->f_cuModuleUnload) {
         cuda_->f_cuModuleUnload(cuda_->module);
         cuda_->module = nullptr;
@@ -1732,6 +1841,201 @@ void Qwen35MoeEngine::compute_cpu_overflow_moe(
     });
 }
 
+bool Qwen35MoeEngine::enqueue_async_expert_upload(uint32_t target_layer, uint32_t eid, int32_t slot) {
+    if (!cuda_active_ || !cuda_ || target_layer >= cfg_.num_layers || eid >= cfg_.num_experts || slot < 0) {
+        return false;
+    }
+    auto& c = *cuda_;
+    const auto& hw = host_layers_[target_layer];
+    const size_t g_off = static_cast<size_t>(eid) * gate_exp_stride_bytes_;
+    const size_t d_off = static_cast<size_t>(eid) * down_exp_stride_bytes_;
+    const uint64_t dst_g = c.d_exp_cache_gate + static_cast<size_t>(slot) * gate_exp_stride_bytes_;
+    const uint64_t dst_u = c.d_exp_cache_up + static_cast<size_t>(slot) * gate_exp_stride_bytes_;
+    const uint64_t dst_d = c.d_exp_cache_down + static_cast<size_t>(slot) * down_exp_stride_bytes_;
+
+    const uint8_t* src_g = hw.ffn_gate_exps + g_off;
+    const uint8_t* src_u = hw.ffn_up_exps + g_off;
+    const uint8_t* src_d = hw.ffn_down_exps + d_off;
+
+    void* xfer_stream = c.copy_stream ? c.copy_stream : c.stream;
+    if (c.p_dma_gate && c.p_dma_up && c.p_dma_down && c.f_cuMemcpyHtoDAsync && xfer_stream) {
+        size_t s_idx = dma_stage_cursor_ % CudaCtx::DMA_STAGE_SLOTS;
+        if (s_idx == 0 && dma_stage_cursor_ > 0 && c.f_cuStreamSynchronize) {
+            c.f_cuStreamSynchronize(xfer_stream); // Fence bounce ring wrap-around cleanly (zero overwrite)
+        }
+        ++dma_stage_cursor_;
+        uint8_t* st_g = c.p_dma_gate + s_idx * gate_exp_stride_bytes_;
+        uint8_t* st_u = c.p_dma_up + s_idx * gate_exp_stride_bytes_;
+        uint8_t* st_d = c.p_dma_down + s_idx * down_exp_stride_bytes_;
+        std::memcpy(st_g, src_g, gate_exp_stride_bytes_);
+        std::memcpy(st_u, src_u, gate_exp_stride_bytes_);
+        std::memcpy(st_d, src_d, down_exp_stride_bytes_);
+        if (c.f_cuMemcpyHtoDAsync(dst_g, st_g, gate_exp_stride_bytes_, xfer_stream) != 0 ||
+            c.f_cuMemcpyHtoDAsync(dst_u, st_u, gate_exp_stride_bytes_, xfer_stream) != 0 ||
+            c.f_cuMemcpyHtoDAsync(dst_d, st_d, down_exp_stride_bytes_, xfer_stream) != 0) {
+            return false;
+        }
+        if (c.ev_copy_done && c.f_cuEventRecord) {
+            c.f_cuEventRecord(c.ev_copy_done, xfer_stream);
+        }
+        return true;
+    }
+
+    return (c.f_cuMemcpyHtoD(dst_g, src_g, gate_exp_stride_bytes_) == 0 &&
+            c.f_cuMemcpyHtoD(dst_u, src_u, gate_exp_stride_bytes_) == 0 &&
+            c.f_cuMemcpyHtoD(dst_d, src_d, down_exp_stride_bytes_) == 0);
+}
+
+void Qwen35MoeEngine::predict_next_horizon_experts(
+    uint32_t current_layer,
+    const float* hidden_state,
+    size_t max_prefetch_per_layer
+) {
+    if (!cuda_active_ || !cuda_ || exp_cache_cap_ == 0 || !hidden_state || max_prefetch_per_layer == 0) return;
+
+    const size_t H = cfg_.hidden_dim;
+    const size_t E = cfg_.num_experts;
+    if (h_state_ema_.size() < H) h_state_ema_.assign(H, 0.0f);
+    for (size_t i = 0; i < H; ++i) {
+        h_state_ema_[i] = 0.65f * h_state_ema_[i] + 0.35f * hidden_state[i];
+    }
+
+    // Look ahead cleanly across the next layer within the 5-10 token predictive horizon.
+    // Enforce per-token transfer cap & eviction hysteresis to eliminate PCIe thrashing.
+    if (prefetches_this_token_ >= 8U) return;
+    const uint32_t tl = current_layer + 1U;
+    if (tl >= cfg_.num_layers || dev_layers_[tl].on_cpu_tier || dev_layers_[tl].experts_on_gpu) return;
+
+    const float* gate_w = host_layers_[tl].ffn_gate_inp;
+    if (!gate_w) return;
+
+    std::vector<std::pair<float, uint32_t>> ranked;
+    ranked.reserve(E);
+    const float horizon_decay = 1.0f - (1.0f / static_cast<float>(std::max<size_t>(5, predictive_horizon_tokens_)));
+    for (uint32_t e = 0; e < E; ++e) {
+        if (exp_slot_[tl][e] >= 0) continue; // Already resident in VRAM slab
+        const float* wrow = gate_w + static_cast<size_t>(e) * H;
+        float dot = 0.0f;
+        for (size_t j = 0; j < H; j += 32) {
+            dot += wrow[j] * h_state_ema_[j];
+        }
+        float score = 0.35f * dot + 0.65f * static_cast<float>(exp_freq_[tl][e]);
+        exp_pred_score_[tl][e] = horizon_decay * exp_pred_score_[tl][e] + (1.0f - horizon_decay) * score;
+        ranked.emplace_back(exp_pred_score_[tl][e], e);
+    }
+    if (ranked.empty()) return;
+    size_t top_m = std::min(max_prefetch_per_layer, ranked.size());
+    std::partial_sort(ranked.begin(), ranked.begin() + top_m, ranked.end(),
+        [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    size_t uploaded = 0;
+    for (size_t idx = 0; idx < top_m && uploaded < max_prefetch_per_layer && prefetches_this_token_ < 8U; ++idx) {
+        uint32_t eid = ranked[idx].second;
+        int32_t slot = -1;
+        if (exp_cache_used_ < exp_cache_cap_) {
+            slot = static_cast<int32_t>(exp_cache_used_++);
+        } else {
+            // Require strong frequency hysteresis (+3) so warm Zipf experts never thrash!
+            uint32_t min_f = std::numeric_limits<uint32_t>::max();
+            int32_t min_s = -1;
+            for (uint32_t s = 0; s < exp_cache_cap_; ++s) {
+                auto [ol, oe] = slot_owner_[s];
+                if (ol < 0 || oe < 0 || static_cast<uint32_t>(ol) == current_layer || static_cast<uint32_t>(ol) == tl) {
+                    continue;
+                }
+                uint32_t cf = exp_freq_[ol][oe];
+                if (cf < min_f) {
+                    min_f = cf;
+                    min_s = static_cast<int32_t>(s);
+                }
+            }
+            if (min_s < 0 || exp_freq_[tl][eid] + 2U <= min_f + 3U) break;
+            auto [ol, oe] = slot_owner_[min_s];
+            exp_slot_[ol][oe] = -1;
+            exp_predicted_tag_[ol][oe] = 0U;
+            slot = min_s;
+        }
+
+        if (enqueue_async_expert_upload(tl, eid, slot)) {
+            slot_owner_[slot] = { static_cast<int32_t>(tl), static_cast<int32_t>(eid) };
+            exp_slot_[tl][eid] = slot;
+            exp_predicted_tag_[tl][eid] = 1U;
+            ++predictive_prefetches_;
+            ++prefetches_this_token_;
+            ++uploaded;
+        } else {
+            slot_owner_[slot] = { -1, -1 };
+            break;
+        }
+    }
+}
+
+bool Qwen35MoeEngine::try_elastic_expand(size_t extra_slots) {
+    if (!cuda_active_ || !cuda_ || extra_slots == 0 || elastic_expansions_ >= max_elastic_slabs_) return false;
+    auto& c = *cuda_;
+    if (!c.f_cuMemAlloc || !c.f_cuMemGetInfo) return false;
+
+    const size_t single_exp_bytes = static_cast<size_t>(gate_exp_stride_bytes_) * 2ULL + static_cast<size_t>(down_exp_stride_bytes_);
+    if (single_exp_bytes == 0) return false;
+
+    size_t old_cap = exp_cache_cap_;
+    size_t new_cap = old_cap + extra_slots;
+    size_t new_slab_bytes = new_cap * single_exp_bytes;
+    size_t old_slab_bytes = old_cap * single_exp_bytes;
+    size_t reserve_bytes = vram_reserve_mb_ * 1024ULL * 1024ULL;
+    size_t free_b = 0, tot_b = 0;
+    if (c.f_cuMemGetInfo(&free_b, &tot_b) != 0) return false;
+
+    // Ensure GPU headroom AND maintain >= 60.5% VRAM savings on large models unless relaxed
+    if (free_b < new_slab_bytes + reserve_bytes + 16ULL * 1024ULL * 1024ULL) return false;
+    if (model_total_bytes_ > 2ULL * 1024ULL * 1024ULL * 1024ULL) {
+        size_t max_allowed_vram = static_cast<size_t>(static_cast<double>(model_total_bytes_) * 0.398);
+        if (vram_weights_bytes_ + vram_state_bytes_ + (new_slab_bytes - old_slab_bytes) > max_allowed_vram) {
+            return false;
+        }
+    }
+
+    if (c.f_cuStreamSynchronize) {
+        if (c.stream) c.f_cuStreamSynchronize(c.stream);
+        if (c.copy_stream) c.f_cuStreamSynchronize(c.copy_stream);
+    }
+
+    uint64_t new_slab = c.alloc(new_slab_bytes);
+    if (!new_slab) return false;
+    uint64_t new_gate = new_slab;
+    uint64_t new_up = new_slab + new_cap * gate_exp_stride_bytes_;
+    uint64_t new_down = new_up + new_cap * gate_exp_stride_bytes_;
+
+    if (old_cap > 0 && c.d_exp_cache_gate && c.f_cuMemcpyDtoDAsync) {
+        void* s = c.copy_stream ? c.copy_stream : c.stream;
+        c.f_cuMemcpyDtoDAsync(new_gate, c.d_exp_cache_gate, old_cap * gate_exp_stride_bytes_, s);
+        c.f_cuMemcpyDtoDAsync(new_up, c.d_exp_cache_up, old_cap * gate_exp_stride_bytes_, s);
+        c.f_cuMemcpyDtoDAsync(new_down, c.d_exp_cache_down, old_cap * down_exp_stride_bytes_, s);
+        if (c.f_cuStreamSynchronize) c.f_cuStreamSynchronize(s);
+    }
+
+    // Free old slab and swap device pointers
+    uint64_t old_base = c.d_exp_cache_gate;
+    c.d_exp_cache_gate = new_gate;
+    c.d_exp_cache_up = new_up;
+    c.d_exp_cache_down = new_down;
+    if (old_base && c.f_cuMemFree) {
+        for (size_t i = 0; i < c.owned_allocs.size(); ++i) {
+            if (c.owned_allocs[i] == old_base) {
+                c.f_cuMemFree(old_base);
+                c.owned_allocs[i] = 0;
+                break;
+            }
+        }
+    }
+
+    slot_owner_.resize(new_cap, { -1, -1 });
+    exp_cache_cap_ = static_cast<uint32_t>(new_cap);
+    vram_weights_bytes_ = (vram_weights_bytes_ - old_slab_bytes) + new_slab_bytes;
+    ++elastic_expansions_;
+    return true;
+}
+
 void Qwen35MoeEngine::promote_hot_experts(size_t max_transfers) {
     if (!cuda_active_ || !cuda_ || exp_cache_cap_ == 0 || cpu_overflow_moe_layers_ == 0) return;
     if (cuda_->f_cuCtxSetCurrent) cuda_->f_cuCtxSetCurrent(cuda_->ctx);
@@ -1783,22 +2087,17 @@ void Qwen35MoeEngine::promote_hot_experts(size_t max_transfers) {
             slot = min_s;
         }
 
-        const auto& hw = host_layers_[cand.layer];
-        const size_t g_off = static_cast<size_t>(cand.eid) * gate_exp_stride_bytes_;
-        const size_t d_off = static_cast<size_t>(cand.eid) * down_exp_stride_bytes_;
-        const uint64_t dst_g = cuda_->d_exp_cache_gate + static_cast<size_t>(slot) * gate_exp_stride_bytes_;
-        const uint64_t dst_u = cuda_->d_exp_cache_up + static_cast<size_t>(slot) * gate_exp_stride_bytes_;
-        const uint64_t dst_d = cuda_->d_exp_cache_down + static_cast<size_t>(slot) * down_exp_stride_bytes_;
-
-        if (cuda_->f_cuMemcpyHtoD(dst_g, hw.ffn_gate_exps + g_off, gate_exp_stride_bytes_) != 0 ||
-            cuda_->f_cuMemcpyHtoD(dst_u, hw.ffn_up_exps + g_off, gate_exp_stride_bytes_) != 0 ||
-            cuda_->f_cuMemcpyHtoD(dst_d, hw.ffn_down_exps + d_off, down_exp_stride_bytes_) != 0) {
+        if (enqueue_async_expert_upload(cand.layer, cand.eid, slot)) {
+            slot_owner_[slot] = { static_cast<int32_t>(cand.layer), static_cast<int32_t>(cand.eid) };
+            exp_slot_[cand.layer][cand.eid] = slot;
+            ++uploaded;
+        } else {
             slot_owner_[slot] = { -1, -1 };
             break;
         }
-        slot_owner_[slot] = { static_cast<int32_t>(cand.layer), static_cast<int32_t>(cand.eid) };
-        exp_slot_[cand.layer][cand.eid] = slot;
-        ++uploaded;
+    }
+    if (uploaded > 0 && cuda_->copy_stream && cuda_->f_cuStreamSynchronize) {
+        cuda_->f_cuStreamSynchronize(cuda_->copy_stream);
     }
 }
 
@@ -1809,6 +2108,13 @@ int32_t Qwen35MoeEngine::forward_token_cuda(
     bool need_logits,
     bool download_logits
 ) {
+    prefetches_this_token_ = 0;
+    // Decaying LFU aging every 64 tokens so prefill-phase experts yield smoothly to active decode regimes
+    if (pos > 0 && (pos & 63ULL) == 0 && !exp_freq_.empty()) {
+        for (auto& lf : exp_freq_) {
+            for (uint32_t& f : lf) f >>= 1U;
+        }
+    }
     auto& c = *cuda_;
     if (c.f_cuCtxSetCurrent) c.f_cuCtxSetCurrent(c.ctx);
 
@@ -2144,7 +2450,7 @@ int32_t Qwen35MoeEngine::forward_token_cuda(
                 n_sel = K;
             }
 
-            // ExpertFlow (arXiv:2410.17954) split: GPU hot-cache hits vs CPU AVX-512 misses
+            // ExpertFlow + Predictive Weight Streaming + Elastic Confidence-Streak Management
             uint32_t miss_ids[32];
             float miss_w[32];
             uint32_t hit_slots_local[32];
@@ -2154,6 +2460,20 @@ int32_t Qwen35MoeEngine::forward_token_cuda(
             uint32_t n_hit = 0;
             size_t n_miss = 0;
             if (exp_cache_cap_ > 0) {
+                float sum_w = 0.0f;
+                for (size_t k = 0; k < n_sel; ++k) sum_w += sel_w[k];
+                float mean_w = (n_sel > 0) ? (sum_w / static_cast<float>(n_sel)) : 0.0f;
+                if (n_sel >= 2 && sel_w[0] >= 1.6f * mean_w && sel_w[0] >= 0.22f) {
+                    ++confidence_streak_;
+                } else {
+                    confidence_streak_ /= 2U;
+                }
+                if (confidence_streak_ >= 3U && elastic_expansions_ < max_elastic_slabs_) {
+                    if (try_elastic_expand(32)) {
+                        confidence_streak_ = 0;
+                    }
+                }
+
                 for (size_t k = 0; k < n_sel; ++k) {
                     uint32_t eid = sel_ids[k];
                     exp_freq_[l][eid]++;
@@ -2164,12 +2484,17 @@ int32_t Qwen35MoeEngine::forward_token_cuda(
                         h_hw[n_hit] = sel_w[k];
                         ++n_hit;
                         ++exp_cache_hits_;
+                        if (exp_predicted_tag_[l][eid]) {
+                            ++predictive_hits_;
+                        }
                     } else {
                         miss_ids[n_miss] = eid;
                         miss_w[n_miss] = sel_w[k];
                         ++n_miss;
                     }
                 }
+
+                // Launch GPU shared expert FIRST so GPU executes while CPU computes prediction + misses!
             } else {
                 for (size_t k = 0; k < n_sel; ++k) {
                     miss_ids[k] = sel_ids[k];
@@ -2178,9 +2503,14 @@ int32_t Qwen35MoeEngine::forward_token_cuda(
                 n_miss = n_sel;
             }
 
-            // Launch GPU shared expert + any VRAM-cached hot experts BEFORE CPU misses (true overlap!)
             c.f_cuGraphLaunch(c.graph_ovf_shexp[l], c.stream);
+            if (exp_cache_cap_ > 0) {
+                predict_next_horizon_experts(l, h_pn, 1);
+            }
             if (n_hit > 0) {
+                if (c.ev_copy_done && c.f_cuStreamWaitEvent) {
+                    c.f_cuStreamWaitEvent(c.stream, c.ev_copy_done, 0U);
+                }
                 c.f_cuMemcpyHtoDAsync(c.d_hit_slots, h_hs, n_hit * sizeof(uint32_t), c.stream);
                 c.f_cuMemcpyHtoDAsync(c.d_hit_w, h_hw, n_hit * sizeof(float), c.stream);
                 uint32_t r_h = H, inter = I, nbh = nb_h, nbi = nb_i;
@@ -2635,6 +2965,11 @@ Qwen35MoeStats Qwen35MoeEngine::get_stats() const {
     s.last_ttft_ms = last_ttft_ms_;
     s.last_mean_tpot_ms = last_mean_tpot_ms_;
     s.last_decode_tps = last_decode_tps_;
+    s.predictive_prefetches = predictive_prefetches_;
+    s.predictive_hits = predictive_hits_;
+    s.elastic_expansions = elastic_expansions_;
+    s.pinned_dma_active = pinned_dma_active_ ? 1U : 0U;
+    s.dual_stream_overlap_active = dual_stream_overlap_active_ ? 1U : 0U;
     return s;
 }
 

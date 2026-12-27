@@ -58,6 +58,12 @@ struct Qwen35MoeStats {
     double last_ttft_ms = 0.0;
     double last_mean_tpot_ms = 0.0;
     double last_decode_tps = 0.0;
+    // Dynamic Self-Optimizing Engine telemetry
+    uint64_t predictive_prefetches = 0;
+    uint64_t predictive_hits = 0;
+    uint32_t elastic_expansions = 0;
+    uint32_t pinned_dma_active = 0;
+    uint32_t dual_stream_overlap_active = 0;
 };
 
 // Forward-only hybrid CUDA-PTX / AVX2 inference engine for MoE GGUF models.
@@ -313,11 +319,13 @@ private:
     void release_cuda();
     void compute_cpu_overflow_moe(uint32_t layer_idx, const float* post_norm, const uint32_t* topk_ids, const float* topk_w, size_t num_selected, float* out_moe);
     void promote_hot_experts(size_t max_transfers = 0);
+    void predict_next_horizon_experts(uint32_t current_layer, const float* hidden_state, size_t max_prefetch_per_layer);
+    bool try_elastic_expand(size_t extra_slots);
+    bool enqueue_async_expert_upload(uint32_t target_layer, uint32_t eid, int32_t slot);
     int32_t forward_token_cuda(int32_t token_id, size_t pos, float temperature, bool need_logits, bool download_logits);
     int32_t forward_token_cpu(int32_t token_id, size_t pos, float temperature, bool need_logits);
 
-    // ExpertFlow (arXiv:2410.17954) + WDMoE (arXiv:2405.03131) hot-expert VRAM cache state
-    // Reuses spare VRAM strictly above vram_reserve_mb_ to cache hottest overflow MXFP4 experts.
+    // ExpertFlow + Predictive Weight Streaming (5-10 token horizon) + Elastic Tiering state
     uint32_t exp_cache_cap_ = 0;
     uint32_t exp_cache_used_ = 0;
     std::vector<std::vector<uint32_t>> exp_freq_;
@@ -325,6 +333,25 @@ private:
     std::vector<std::pair<int32_t, int32_t>> slot_owner_;
     uint64_t exp_cache_hits_ = 0;
     uint64_t exp_cache_lookups_ = 0;
+
+    // Predictive Weight Streaming (hidden-state trajectory + lookahead router score across 5-10 tokens)
+    size_t predictive_horizon_tokens_ = 8;
+    std::vector<float> h_state_ema_;
+    std::vector<float> h_lookahead_logits_;
+    std::vector<std::vector<float>> exp_pred_score_;
+    std::vector<std::vector<uint8_t>> exp_predicted_tag_;
+    uint64_t predictive_prefetches_ = 0;
+    uint64_t predictive_hits_ = 0;
+    uint32_t prefetches_this_token_ = 0;
+
+    // Elastic Tiering Management Mechanism (confidence streak -> dynamic VRAM slab expansion)
+    uint32_t confidence_streak_ = 0;
+    uint32_t elastic_expansions_ = 0;
+    uint32_t max_elastic_slabs_ = 8;
+    bool pinned_dma_active_ = false;
+    bool dual_stream_overlap_active_ = false;
+    bool gds_available_ = false;
+    size_t dma_stage_cursor_ = 0;
 
     // Not All Experts Are Equal (arXiv:2402.14800) opt-in secondary expert skipping
     // Default 0.0 (disabled for exact parity). Set via NEXUS_EXPERT_SKIP_RATIO env var.

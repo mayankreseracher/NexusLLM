@@ -94,6 +94,11 @@ class NexusHybridStatsStruct(ctypes.Structure):
         ("hot_expert_cache_slots", ctypes.c_uint32),
         ("model_total_bytes", ctypes.c_size_t),
         ("vram_reduction_pct", ctypes.c_double),
+        ("predictive_prefetches", ctypes.c_uint64),
+        ("predictive_hits", ctypes.c_uint64),
+        ("elastic_expansions", ctypes.c_uint32),
+        ("pinned_dma_active", ctypes.c_uint32),
+        ("dual_stream_overlap_active", ctypes.c_uint32),
     ]
 
 @dataclass
@@ -116,6 +121,11 @@ class NexusHybridStats:
     hot_expert_cache_slots: int = 0
     model_total_mb: float = 0.0
     vram_reduction_pct: float = 0.0
+    predictive_prefetches: int = 0
+    predictive_hits: int = 0
+    elastic_expansions: int = 0
+    pinned_dma_active: bool = False
+    dual_stream_overlap_active: bool = False
 
 @dataclass
 class NexusTPStats:
@@ -633,6 +643,11 @@ class NexusNativeEngine:
             hot_expert_cache_slots=int(raw.hot_expert_cache_slots),
             model_total_mb=raw.model_total_bytes / mib,
             vram_reduction_pct=float(raw.vram_reduction_pct),
+            predictive_prefetches=int(raw.predictive_prefetches),
+            predictive_hits=int(raw.predictive_hits),
+            elastic_expansions=int(raw.elastic_expansions),
+            pinned_dma_active=bool(raw.pinned_dma_active),
+            dual_stream_overlap_active=bool(raw.dual_stream_overlap_active),
         )
 
     def get_loaded_tensor_count(self) -> int:

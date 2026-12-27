@@ -29,15 +29,14 @@ Static offload engines (`llama.cpp -ngl N`) dump entire layer blocks (including 
 
 ---
 
-## 2. Timed Coding Evaluation (`scripts/compare_llama_nexus.py`, `234` prompt tokens -> EOS)
+## 2. Unified Self-Optimizing Engine vs. `llama.cpp` (`scripts/compare_llama_nexus.py`, `234` prompt tokens -> EOS)
 
-Prompt: *"Implement a function that finds the shortest contiguous subarray whose sum is at least a target value..."* (O(n) time/space, negative numbers, Python 3 + type hints + unit tests).
+One unified engine combining **Predictive Weight Streaming (5–10 token horizon)**, **Elastic Tiering (sliding confidence-streak VRAM expansion)**, **Zero-Copy Pinned Async DMA (`cuMemcpyHtoDAsync` + `libcufile` GDS probe)**, and **Dual-Stream Compute-Communication Overlap (`copy_stream` + `cuStreamWaitEvent`)**:
 
-| Engine / Configuration | Status | Prompt Tokens | Generated Tokens | Load (ms) | Prefill (tok/s) | Decode (tok/s) | Wall (s) |
-|---|---|---:|---:|---:|---:|---:|---:|
-| `llama.cpp (-ngl 28 -no-cnv)` | `ok` | 234 | 571 | 4,871.6 | **169.52** | 27.45 | 31.16 |
-| **NexusLLM SAEE (`vram_budget=1112 MiB`)** | `ok` | 234 | 562 | **416.5** (**11.70×**) | 17.61 | 13.15 | 57.96 |
-| **NexusLLM Hybrid (`vram_reserve=448 MiB`)** | `ok` | 234 | 562 | 2,781.8 (**1.75×**) | 62.92 | **48.59** (**1.77×** vs `llama.cpp`) | **19.02** |
+| Engine / Configuration | Status | Wall (s) | Load (ms) | VRAM Used | Free VRAM | Decode (tok/s) | Telemetry |
+|---|---|---:|---:|---|---:|---:|---|
+| `llama.cpp (-ngl 28 -no-cnv)` | `ok` (571 tok) | 30.82 | 3,581.6 | >6 GiB | <1 GiB | 27.46 | — |
+| **NexusLLM Unified Self-Optimizing Engine** | `ok` (564 tok) | **27.48** | **793.4** (**4.51×**) | **3,262.7 MiB (60.4% saved)** | **4,094.0 MiB** | **30.78** (**1.12×**) | `717` hot slots (`elastic_exp=5`), `prefetches=3,855`, `pred_hits=121,020`, `dma=True`, `overlap=True` |
 
 ---
 

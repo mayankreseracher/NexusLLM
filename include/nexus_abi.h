@@ -237,6 +237,11 @@ typedef struct {
     uint32_t hot_expert_cache_slots;
     size_t model_total_bytes;
     double vram_reduction_pct;
+    uint64_t predictive_prefetches;
+    uint64_t predictive_hits;
+    uint32_t elastic_expansions;
+    uint32_t pinned_dma_active;
+    uint32_t dual_stream_overlap_active;
 } NexusHybridStats;
 
 NEXUS_API void nexus_reset_state(NexusEngineHandle engine);
