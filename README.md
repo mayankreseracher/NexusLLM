@@ -30,9 +30,9 @@ The core research objective of NexusLLM is investigating **Dynamic Host RAM Para
 | **Quantization & SIMD Kernels** | **Operational** | Fused GEMV for GGUF `Q4_0`, `Q8_0`, `Q5_K`, `Q6_K`, `MXFP4`, `FP16`, `INT4`, `FP8` via AVX2+FMA and ARM NEON. |
 | **Model Formats & Detokenizer** | **Operational** | Zero-copy binary mmap for `.gguf` v2/v3 & `.safetensors`, plus zero-copy `GgufDetokenizer`. |
 | **Hardware Backends (Phase 5)** | **Operational & Extensible** | Multi-GPU CUDA enumeration + P2P, Apple Silicon Metal (**M1–M5 Ultra** up to 1.2 TB/s with [CuMetal](https://github.com/Lulzx/cuda-metal)), AMD ROCm/HIP, Intel Arc oneAPI/SYCL, OpenCL, CPU SIMD (AVX2/AVX-512/NEON/SVE/RVV/VSX/LASX). |
-| **Model Architectures** | **Operational** | Unified loader & aliases for **Qwen3/3.5/3.6 MoE**, **Kimi K2/K3 (Moonshot MLA+MoE)**, **GLM-4 / GLM-4-MoE**, **MiniMax M1/Text-01**, **DeepSeek-V2/V3**, **Mixtral**, and **Llama**. |
+| **Model Architectures & `model.management`** | **Operational** | Unified loader + [`model.management`](python/nexus_llm/model_management.py) converter (`.gguf`, `model.safetensors`, `.pt`/`.bin`, `.onnx`) for **Qwen3/3.5/3.6/Qwen4 MoE**, **Kimi K2/K3 (Moonshot MLA+MoE)**, **GLM-4 / GLM-4-MoE**, **MiniMax M1/Text-01**, **DeepSeek-V2/V3**, **Mixtral**, and **Llama**. |
 | **MFlashKV NVMe Offload** | **Operational** | 4 KiB sector-aligned NVMe SSD KV-cache offloading (`MFlashKVNvmeTier`) with sparse-attention top-K prefetching. |
-| **Unified Self-Optimizing Engine** | **Operational** | Predictive 5–10 token expert streaming, Elastic Tiering (confidence-streak expansion), Zero-Copy Pinned Async DMA (`copy_stream` + GDS probe), and Dual-Stream Compute-Communication Overlap delivering **60%+ VRAM reduction** while outperforming `llama.cpp` end-to-end in one unified runtime. |
+| **Unified Self-Optimizing Engine** | **Operational** | Predictive 5–10 token expert streaming, Elastic Tiering (confidence-streak expansion), Zero-Copy Pinned Async DMA (`copy_stream` + GDS probe), and Dual-Stream Compute-Communication Overlap delivering **60%+ VRAM reduction** while outperforming `llama.cpp` end-to-end in one unified runtime. See [Management Architecture Workflow](docs/MANAGEMENT_ARCHITECTURE.md). |
 | **258-Mechanism Research Suite** | **Operational** | 145 C++ engines/configs wired into `TransformerEngine::configure_research_suite()` + 113 Python scheduler/PD-disaggregation classes (`258` total across the 200+ manifest papers and extensions). |
 | **Distributed PD Disaggregation** | **Single-Node Prototype** | Queue-level decoupling of prefill and decode phases; multi-node RDMA network transport on roadmap. |
 
@@ -40,12 +40,12 @@ The core research objective of NexusLLM is investigating **Dynamic Host RAM Para
 
 ## Verified Benchmarks vs. `llama.cpp` (14B-A3B MXFP4 MoE Reference on RTX 4060 8 GB)
 
-### A. Unified Self-Optimizing Engine vs. `llama.cpp` (`scripts/compare_llama_nexus.py`, 234 prompt tokens -> EOS)
+### A. Unified Self-Optimizing Engine vs. `llama.cpp` (`scripts/compare_llama_nexus.py`, 262 prompt tokens -> EOS, system-personality run)
 
 | Engine | Status | Wall (s) | Load (ms) | VRAM Used | Free VRAM | Decode (tok/s) | Speedup vs `llama.cpp` |
 | :--- | :--- |---:|---:| :--- |---:|---:|---:|
-| `llama.cpp (-ngl 28, -no-cnv)` | `ok` (571 tok) | 30.82 | 3,581.6 | >6 GiB | <1 GiB | 27.46 | 1.00× |
-| **NexusLLM Unified Elastic Engine** | `ok` (564 tok) | **27.48** | **793.4** | **3,262.7 MiB (60.4% saved)** | **4,094.0 MiB** | **30.78** | **1.12× decode · 4.51× load** (`elastic_exp=5`, `pred_hits=121k`, `dma+overlap`) |
+| `llama.cpp (-ngl 28, -no-cnv)` | `ok` (639 tok) | 32.68 | 4,716.9 | >6 GiB | <1 GiB | 28.50 | 1.00× |
+| **NexusLLM Unified Elastic Engine** | `ok` (570 tok) | **27.44** | **828.1** | **3,262.7 MiB (60.4% saved)** | **4,094.0 MiB** | **32.27** | **1.13× decode · 5.70× load** (`elastic_exp=5`, `pred_hits=126k`, `dma+overlap`) |
 
 ### B. 128-Token Sustained Decode Benchmarks (`BENCHMARKS.md`)
 
@@ -55,7 +55,22 @@ The core research objective of NexusLLM is investigating **Dynamic Host RAM Para
 | **NexusLLM SAEE (`vram_budget=1112`, 128-tok)** | **1,111.5 MiB (60%+ saved)** | **446.5** | **20.12 / 21.58** | **1.40× peak** (**7.25×** load) |
 | **NexusLLM Max-Speed Hybrid (`vram_reserve=448`)** | 6,633.3 MiB | 2,992.3 | **58.51 / 59.65** | **3.87× peak** |
 
-See [BENCHMARKS.md](BENCHMARKS.md) and [docs/LLAMA_VS_NEXUS_OUTPUTS.md](docs/LLAMA_VS_NEXUS_OUTPUTS.md) for full outputs and reproduction steps.
+See [BENCHMARKS.md](BENCHMARKS.md), [docs/LLAMA_VS_NEXUS_OUTPUTS.md](docs/LLAMA_VS_NEXUS_OUTPUTS.md), and [docs/MANAGEMENT_ARCHITECTURE.md](docs/MANAGEMENT_ARCHITECTURE.md) for full outputs, diagrams, and reproduction steps.
+
+---
+
+## Management Architecture Workflow
+
+```mermaid
+flowchart LR
+    M["GGUF / model.safetensors / .pt / .onnx"] --> CONV["model.management Converter<br/>(Role Split + 4 KiB Align + Shard Audit)"]
+    CONV --> PLAN[".management Optimization Plan"]
+    PLAN --> T0["Tier 0: GPU VRAM<br/>Attn/SSM + Elastic Expert Slab"]
+    PLAN --> T1["Tier 1: Host Pinned DMA<br/>32-Slot Ring + mmap Overflow"]
+    PLAN --> T2["Tier 2: MFlashKV NVMe<br/>4 KiB Sparse KV Offload"]
+    T0 <-->|"Predictive 5-10 Tok Stream<br/>Elastic Streak Expand"| T1
+    T1 <-->|"Sparse Prefetch"| T2
+```
 
 ---
 

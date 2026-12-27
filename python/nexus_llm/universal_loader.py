@@ -89,11 +89,16 @@ class UniversalModelLoader:
     def _load_hf_config(self, config_path: str) -> bool:
         try:
             with open(config_path, "r", encoding="utf-8") as f:
-                cfg = json.load(f)
-            if "model_type" in cfg:
+                raw_cfg = json.load(f)
+            cfg = dict(raw_cfg)
+            if isinstance(raw_cfg.get("text_config"), dict):
+                cfg.update(raw_cfg["text_config"])
+            if "model_type" in raw_cfg:
+                self.metadata["architecture"] = raw_cfg["model_type"]
+            elif "model_type" in cfg:
                 self.metadata["architecture"] = cfg["model_type"]
-            elif isinstance(cfg.get("architectures"), list) and cfg["architectures"]:
-                self.metadata["architecture"] = cfg["architectures"][0]
+            elif isinstance(raw_cfg.get("architectures"), list) and raw_cfg["architectures"]:
+                self.metadata["architecture"] = raw_cfg["architectures"][0]
             arch_l = str(self.metadata["architecture"]).lower()
             if "kimi" in arch_l or "moonshot" in arch_l:
                 self.metadata["architecture_family"] = "kimi"
@@ -113,6 +118,7 @@ class UniversalModelLoader:
                 "vocab_size",
                 "hidden_size",
                 "intermediate_size",
+                "moe_intermediate_size",
                 "num_hidden_layers",
                 "num_attention_heads",
                 "num_key_value_heads",
@@ -131,6 +137,8 @@ class UniversalModelLoader:
             ):
                 if key in cfg and cfg[key] is not None:
                     self.metadata[key] = cfg[key]
+            if "moe_intermediate_size" in cfg and "intermediate_size" not in cfg:
+                self.metadata["intermediate_size"] = cfg["moe_intermediate_size"]
             for exp_key in ("num_local_experts", "num_experts", "n_routed_experts"):
                 if exp_key in cfg and cfg[exp_key]:
                     self.metadata["num_experts"] = cfg[exp_key]

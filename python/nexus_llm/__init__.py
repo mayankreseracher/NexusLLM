@@ -13,6 +13,7 @@ from .bindings import (
 )
 from .memory_manager import DynamicMemoryTierManager
 from .universal_loader import UniversalModelLoader
+from .model_management import ModelManagementConverter, ManagementArtifact
 from .prefix_cache import RadixPrefixCache
 from .continuous_batcher import ContinuousBatchEngine
 from .disaggregated_plane import DisaggregatedControlPlane
@@ -27,6 +28,8 @@ __all__ = [
     "find_nexus_library",
     "DynamicMemoryTierManager",
     "UniversalModelLoader",
+    "ModelManagementConverter",
+    "ManagementArtifact",
     "RadixPrefixCache",
     "ContinuousBatchEngine",
     "DisaggregatedControlPlane",

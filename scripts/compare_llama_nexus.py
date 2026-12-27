@@ -44,8 +44,10 @@ Format your response as:
 4. Complexity"""
 
 
-def format_chatml(question: str) -> str:
+def format_chatml(question: str, system_prompt: str = "") -> str:
+    sys_block = f"<|im_start|>system\n{system_prompt}<|im_end|>\n" if system_prompt else ""
     return (
+        f"{sys_block}"
         f"<|im_start|>user\n{question}<|im_end|>\n"
         "<|im_start|>assistant\n<think>\n\n</think>\n\n"
     )
@@ -202,9 +204,10 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--gguf", type=Path, default=Path(os.environ.get("NEXUS_MODEL_PATH", "model.gguf")))
     ap.add_argument("--llama-bin", type=Path, default=Path(os.environ.get("LLAMA_BIN", "llama-completion")))
+    ap.add_argument("--system-prompt", type=str, default=os.environ.get("NEXUS_SYSTEM_PROMPT", ""))
     ap.add_argument("--max-tokens", type=int, default=768)
     ap.add_argument("--max-ctx", type=int, default=2048)
-    ap.add_argument("--timeout", type=int, default=120)
+    ap.add_argument("--timeout", type=int, default=180)
     ap.add_argument("--out-json", type=Path, default=None)
     args = ap.parse_args()
 
@@ -212,7 +215,7 @@ def main() -> int:
         print(f"[ERROR] GGUF model not found: {args.gguf}", file=sys.stderr)
         return 1
 
-    chatml = format_chatml(CODING_PROMPT)
+    chatml = format_chatml(CODING_PROMPT, system_prompt=args.system_prompt)
     results = []
 
     print(f"[Harness] 1/2 Running llama.cpp (-ngl 28, ChatML, timeout={args.timeout}s)...")
