@@ -104,14 +104,13 @@ flowchart LR
 - **Asynchronous Pipeline**: A background worker thread prefetches upcoming layer parameters into double-buffered working slots to overlap memory transfers with forward pass execution.
 
 ### 2. Native Multi-Platform Acceleration
-- **macOS (Apple Silicon M1–M4)**:
-  - **Zero-Copy Unified Memory Architecture (UMA)**: CPU and GPU share the same physical DRAM pool. Inactive parameters transition to active execution with zero memcpy overhead via direct pointer aliasing.
-  - **ARM NEON SIMD**: 128-bit vector dot-product acceleration (`vld1q_f32`, `vfmaq_f32`, `vaddvq_f32`) for INT4 and FP8 dequantization.
-- **Linux (Ubuntu, Debian, RHEL, CentOS, Rocky, Fedora, Arch, Alpine)**:
-  - **Transparent Huge Pages (THP 2MB / 1GB)**: Managed via `mmap(MAP_PRIVATE | MAP_ANONYMOUS)` and `madvise(MADV_HUGEPAGE)` to minimize Translation Lookaside Buffer (TLB) misses across large weight pools.
-  - **Asynchronous Kernel Prefetch**: Employs `madvise(MADV_WILLNEED)` to warm page cache ahead of execution and `madvise(MADV_COLD)` for clean deactivation.
-  - **Memory Locking (`mlock` / `mlock2`)**: Prevents host OS swapper from paging inactive weights out to disk swap space.
-  - **musl libc Portability**: Clean POSIX fallback supporting lightweight Alpine Linux container microVMs.
+- **macOS (Apple Silicon M1–M5 Ultra)**:
+  - **Zero-Copy Unified Memory Architecture (UMA)**: CPU, GPU, and M5 GPU Neural Accelerators share the same physical DRAM pool (up to 512 GB UMA and 1.2 TB/s on M5 Ultra). Inactive parameters transition to active execution with zero memcpy overhead via direct pointer aliasing.
+  - **ARM NEON / AMX / Metal 3.2+**: 128-bit vector dot-product acceleration (`vld1q_f32`, `vfmaq_f32`, `vaddvq_f32`) plus MSL 3.2+ compute shaders.
+- **Linux (Ubuntu, Debian, RHEL, CentOS, Rocky, Fedora, Arch, Alpine — x86_64, ARM64/Grace, RISC-V, PPC64, LoongArch)**:
+  - **Transparent Huge Pages (THP 2MB / 1GB) with `[never]` Guard**: Probes `/sys/kernel/mm/transparent_hugepage/enabled` accurately before issuing `madvise(MADV_HUGEPAGE)` to minimize TLB misses across large weight pools.
+  - **Multi-Arch ISA, NUMA & Cgroup Awareness**: Runtime `/proc/cpuinfo` detection (`AVX-512F`, `ARM SVE`, `RISC-V RVV`, `POWER VSX`, `LoongArch LASX`, plus `GH200`/`Grace` NVLink-C2C coherent memory), `/sys/devices/system/node/online` NUMA topology, and cgroup v2/v1 container memory limits.
+  - **Asynchronous Kernel Prefetch & Swapper Lockdown**: Employs `madvise(MADV_WILLNEED)` / `MADV_COLD`, `mlock` / `mlock2`, and musl-safe POSIX fallback for Alpine Linux containers.
 - **Microsoft Windows (x86_64 NT Kernel)**:
   - Pinned memory allocation through `VirtualAlloc(MEM_COMMIT | MEM_RESERVE)` and `VirtualLock`.
   - AVX2 and FMA 256-bit SIMD matrix-vector kernels (`_mm256_fmadd_ps`).
@@ -149,7 +148,7 @@ flowchart LR
 ### 6. Hardware Accelerator Backends (Phase 5)
 NexusLLM features a modular hardware device abstraction (`INexusComputeBackend` and `BackendRegistry`) providing runtime hardware discovery and unified kernel dispatch across all accelerator ecosystems with zero failing backends:
 - **NVIDIA CUDA**: Probes CUDA driver dynamically (`nvcuda.dll` / `libcuda.so`), sets up CUDA streams, asynchronous device allocation, Tensor Core GEMV dispatch, or activates the CUDA software emulation bridge on non-NVIDIA hosts.
-- **Apple Silicon Metal**: Native Metal 3 on Apple Silicon M-series (M1-M4) Unified Memory Architecture (zero-copy DRAM access). Integrates the [CuMetal (Lulzx/cuda-metal)](https://github.com/Lulzx/cuda-metal) cross-platform translation bridge, allowing CUDA kernel code and PTX to transpile directly into Metal Shading Language (MSL) compute pipelines, with UMA zero-copy emulation across Windows and Linux.
+- **Apple Silicon Metal**: Native Metal 3.2+ on Apple Silicon M-series (M1–M5 Ultra, up to 512 GB UMA & 1.2 TB/s) Unified Memory Architecture with zero-copy DRAM access and M5 GPU Neural Accelerators. Integrates the [CuMetal (Lulzx/cuda-metal)](https://github.com/Lulzx/cuda-metal) cross-platform translation bridge, allowing CUDA kernel code and PTX to transpile directly into Metal Shading Language (MSL) compute pipelines, with UMA zero-copy emulation across Windows and Linux.
 - **AMD ROCm / HIP**: Probes AMD HIP runtime (`amdhip64.dll` / `libamdhip64.so`), AMD OpenCL compute runtime (supporting discrete Radeon and integrated RDNA APUs like `gfx1103`), or activates the HIP-CPU emulation bridge.
 - **Intel Arc oneAPI / SYCL**: Probes Intel Level Zero (`ze_loader.dll` / `libze_loader.so`), Intel Graphics Compute runtime via OpenCL ICD (for Intel Arc A-Series, Battlemage, and Iris Xe), or activates the Intel oneAPI DPC++ / SYCL USM emulation bridge.
 - **Universal OpenCL**: Universal cross-vendor GPU accelerator backend dynamically binding to OpenCL 3.0 (`OpenCL.dll` / `libOpenCL.so.1` / `OpenCL.framework`), providing immediate hardware GPU acceleration on any system without proprietary SDK installations.
@@ -510,7 +509,7 @@ nexus_engine/
 
 ### 1. Build Native C++ Engine
 
-#### macOS (Apple Silicon M1–M4 & Intel)
+#### macOS (Apple Silicon M1–M5 Ultra & Intel)
 Requires Xcode Command Line Tools (`xcode-select --install`):
 ```bash
 cd nexus_engine

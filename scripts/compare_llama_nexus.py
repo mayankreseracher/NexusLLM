@@ -138,6 +138,7 @@ def run_nexus_llm(
     saee: bool,
     vram_reserve_mb: int,
     timeout_sec: int,
+    force_cpu: bool = False,
 ) -> dict[str, Any]:
     t0 = time.perf_counter()
     tok = NexusTokenizer.from_path(str(gguf_path))
@@ -150,12 +151,12 @@ def run_nexus_llm(
         str(gguf_path),
         max_ctx=max_ctx,
         vram_reserve_mb=vram_reserve_mb,
-        force_cpu=False,
+        force_cpu=force_cpu,
         vram_budget_mb=budget_mb,
     )
     if not ok:
         return {
-            "engine": "NexusLLM SAEE" if saee else "NexusLLM Hybrid",
+            "engine": "NexusLLM CPU" if force_cpu else ("NexusLLM SAEE" if saee else "NexusLLM Unified Elastic"),
             "status": "load_failed",
             "wall_time_s": round(time.perf_counter() - t0, 3),
             "wired_papers": wired_papers,
@@ -175,8 +176,17 @@ def run_nexus_llm(
     elif elapsed_s > timeout_sec:
         status = f"timeout_{timeout_sec}s"
 
+    label = (
+        "NexusLLM CPU (AVX-512 / AVX2 Host)"
+        if force_cpu
+        else (
+            "NexusLLM Strict Low-VRAM Floor (1.1 GiB)"
+            if saee
+            else "NexusLLM (Unified Self-Optimizing Elastic Engine)"
+        )
+    )
     return {
-        "engine": "NexusLLM (Unified Self-Optimizing Elastic Engine)",
+        "engine": label,
         "status": status,
         "wall_time_s": round(elapsed_s, 3),
         "load_ms": round(hs.load_time_ms, 2),
@@ -208,6 +218,7 @@ def main() -> int:
     ap.add_argument("--max-tokens", type=int, default=768)
     ap.add_argument("--max-ctx", type=int, default=2048)
     ap.add_argument("--timeout", type=int, default=180)
+    ap.add_argument("--all-modes", action="store_true", help="Run Unified Elastic, Strict Low-VRAM Floor, and CPU AVX-512 modes")
     ap.add_argument("--out-json", type=Path, default=None)
     args = ap.parse_args()
 
@@ -234,6 +245,17 @@ def main() -> int:
         f"wall={r_nex['wall_time_s']}s"
     )
     results.append(r_nex)
+
+    if args.all_modes:
+        print(f"[Harness] 3/4 Running NexusLLM Strict Low-VRAM Floor (1.1 GiB, timeout={args.timeout}s)...")
+        r_low = run_nexus_llm(args.gguf, chatml, args.max_tokens, args.max_ctx, True, 448, args.timeout, force_cpu=False)
+        print(f"  -> status={r_low['status']}, gen={r_low['generated_tokens']} toks, decode={r_low['decode_tps']} tok/s, vram={r_low.get('vram_used_mib')} MiB, wall={r_low['wall_time_s']}s")
+        results.append(r_low)
+
+        print(f"[Harness] 4/4 Running NexusLLM CPU AVX-512 Mode (timeout={args.timeout}s)...")
+        r_cpu = run_nexus_llm(args.gguf, chatml, min(args.max_tokens, 256), args.max_ctx, False, 448, args.timeout, force_cpu=True)
+        print(f"  -> status={r_cpu['status']}, gen={r_cpu['generated_tokens']} toks, decode={r_cpu['decode_tps']} tok/s, vram={r_cpu.get('vram_used_mib')} MiB, wall={r_cpu['wall_time_s']}s")
+        results.append(r_cpu)
 
     if args.out_json:
         args.out_json.parent.mkdir(parents=True, exist_ok=True)

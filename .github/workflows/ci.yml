@@ -2,9 +2,9 @@ name: Multi-Platform CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, Beta ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, Beta ]
 
 jobs:
   build-and-test:
@@ -30,21 +30,27 @@ jobs:
           python -m pip install --upgrade pip
           pip install numpy fastapi uvicorn pydantic pytest
 
-      # Linux Build
-      - name: Build Engine (Linux)
+      # Linux Build (Ubuntu x86_64 / ARM64 / Multi-Arch)
+      - name: Build Engine & C++ Tests (Linux)
         if: runner.os == 'Linux'
         run: |
           chmod +x build.sh
           ./build.sh
           cp libnexus_engine.so python/nexus_llm/ 2>/dev/null || true
+          g++ -O3 -std=c++20 -D_USE_MATH_DEFINES -Iinclude tests/test_platform_arch_multigpu_mflashkv.cpp src/memory_tier.cpp src/model_loader.cpp src/paged_cache.cpp src/quantization.cpp src/moe_router.cpp src/transformer_engine.cpp src/forward_pass.cpp src/tensor_parallel.cpp src/nexus_backend.cpp src/nexus_engine.cpp src/spec_attn.cpp src/louver.cpp src/unique_attn.cpp src/fast_mtp.cpp src/ssm_gdn.cpp -x c++ src/dak_offload.cu -ldl -lpthread -o test_upgrade
+          ./test_upgrade
+          rm -f test_upgrade
 
-      # macOS Build (Apple Silicon & Intel)
-      - name: Build Engine (macOS)
+      # macOS Build (Apple Silicon M1-M5 Ultra & Intel)
+      - name: Build Engine & C++ Tests (macOS)
         if: runner.os == 'macOS'
         run: |
           chmod +x build.sh
           ./build.sh
           cp libnexus_engine.dylib python/nexus_llm/ 2>/dev/null || true
+          clang++ -O3 -std=c++20 -D_USE_MATH_DEFINES -Iinclude tests/test_platform_arch_multigpu_mflashkv.cpp src/memory_tier.cpp src/model_loader.cpp src/paged_cache.cpp src/quantization.cpp src/moe_router.cpp src/transformer_engine.cpp src/forward_pass.cpp src/tensor_parallel.cpp src/nexus_backend.cpp src/nexus_engine.cpp src/spec_attn.cpp src/louver.cpp src/unique_attn.cpp src/fast_mtp.cpp src/ssm_gdn.cpp -x c++ src/dak_offload.cu -ldl -lpthread -o test_upgrade
+          ./test_upgrade
+          rm -f test_upgrade
 
       # Windows Build
       - name: Build Engine (Windows)
@@ -57,37 +63,38 @@ jobs:
           if (Test-Path "build\Release\nexus_bench.exe") { Copy-Item "build\Release\nexus_bench.exe" . }
           if (Test-Path "build\nexus_bench.exe") { Copy-Item "build\nexus_bench.exe" . }
           if (Test-Path "nexus_engine.dll") { Copy-Item "nexus_engine.dll" python\nexus_llm\ }
+          if (Test-Path "build\nexus_cuda_kernels.ptx") { Copy-Item "build\nexus_cuda_kernels.ptx" python\nexus_llm\ }
 
       # Run C++ Standalone Benchmark
       - name: Run C++ Native Benchmark (POSIX)
         if: runner.os != 'Windows'
         run: |
-          LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nexus_bench
+          LD_LIBRARY_PATH=. DYLD_LIBRARY_PATH=. ./nexus_bench --tp 2 --eval-nll
 
       - name: Run C++ Native Benchmark (Windows)
         if: runner.os == 'Windows'
         run: |
           $env:PATH = "$(Get-Location);$(Get-Location)\build;$(Get-Location)\build\Release;" + $env:PATH
-          if (Test-Path ".\nexus_bench.exe") { .\nexus_bench.exe } elseif (Test-Path "build\Release\nexus_bench.exe") { .\build\Release\nexus_bench.exe }
+          if (Test-Path ".\nexus_bench.exe") { .\nexus_bench.exe --tp 2 --eval-nll } elseif (Test-Path "build\Release\nexus_bench.exe") { .\build\Release\nexus_bench.exe --tp 2 --eval-nll }
 
       # Install Python Package & Run Test Suite
       - name: Install Python Package
         run: |
-          pip install -e .
+          pip install -e . --no-deps
 
-      - name: Run Python Unit Tests (POSIX)
+      - name: Run Python Test Suite (POSIX)
         if: runner.os != 'Windows'
         env:
           LD_LIBRARY_PATH: ${{ github.workspace }}
           DYLD_LIBRARY_PATH: ${{ github.workspace }}
           PYTHONPATH: ${{ github.workspace }}/python:${{ github.workspace }}
         run: |
-          python -m unittest discover -s tests -v
+          python -m pytest tests/test_model_management_converter.py tests/test_arch_multigpu_upgrade.py tests/test_hardware_backends.py tests/test_platform_capabilities.py tests/test_universal_loader.py tests/test_tensor_parallel.py tests/test_post_training_benchmark.py -v
 
-      - name: Run Python Unit Tests (Windows)
+      - name: Run Python Test Suite (Windows)
         if: runner.os == 'Windows'
         env:
           PYTHONPATH: ${{ github.workspace }}\python;${{ github.workspace }}
         run: |
           $env:PATH = "$(Get-Location);$(Get-Location)\build;$(Get-Location)\build\Release;" + $env:PATH
-          python -m unittest discover -s tests -v
+          python -m pytest tests/test_model_management_converter.py tests/test_arch_multigpu_upgrade.py tests/test_hardware_backends.py tests/test_platform_capabilities.py tests/test_universal_loader.py tests/test_tensor_parallel.py tests/test_post_training_benchmark.py -v

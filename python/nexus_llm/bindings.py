@@ -513,13 +513,13 @@ class NexusNativeEngine:
         if is_apple_silicon:
             return NexusPlatformCapabilities(
                 os_name="Apple macOS Darwin",
-                cpu_arch="ARM64 (Apple Silicon M-Series)",
-                vector_isa="ARM NEON 128-bit + Apple AMX",
+                cpu_arch="ARM64 (Apple Silicon M1-M5 Ultra)",
+                vector_isa="ARM NEON 128-bit + Apple AMX / M5 Neural Accelerators",
                 is_unified_memory=True,
                 has_transparent_hugepages=False,
                 hardware_concurrency=concurrency,
-                theoretical_bandwidth_gbps=410.0,
-                performance_tier_desc="Apple Silicon Zero-Copy UMA Tier (Shared DRAM bus, 0 PCIe latency)"
+                theoretical_bandwidth_gbps=1200.0 if "M5" in platform.processor() else 546.0,
+                performance_tier_desc="Apple Silicon Zero-Copy UMA Tier (M1-M5 Ultra, Shared DRAM bus, 0 PCIe latency)"
             )
         elif sys_os == "Linux":
             return NexusPlatformCapabilities(

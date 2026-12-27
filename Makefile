@@ -2,12 +2,13 @@ UNAME_S := $(shell uname -s)
 UNAME_M := $(shell uname -m)
 
 CXX ?= g++
-CXXFLAGS ?= -O3 -Wall -Wextra -std=c++20 -Iinclude -fPIC -pthread
+CXXFLAGS ?= -O3 -Wall -Wextra -std=c++20 -D_USE_MATH_DEFINES -Iinclude -fPIC -pthread
 
 ifeq ($(UNAME_S),Darwin)
     TARGET_LIB = libnexus_engine.dylib
     LDFLAGS_SHARED = -dynamiclib
     ifeq ($(UNAME_M),arm64)
+        # Apple Silicon (M1-M5 Ultra)
         SIMD_FLAGS = -march=armv8.5-a
     else
         SIMD_FLAGS = -mavx2 -mfma
@@ -22,6 +23,12 @@ else
         SIMD_FLAGS = -mavx2 -mfma
     else ifneq ($(filter arm% aarch64%,$(UNAME_M)),)
         SIMD_FLAGS = -march=armv8-a+simd
+    else ifeq ($(UNAME_M),riscv64)
+        SIMD_FLAGS = -march=rv64gc
+    else ifneq ($(filter ppc64%,$(UNAME_M)),)
+        SIMD_FLAGS = -mvsx
+    else ifeq ($(UNAME_M),loongarch64)
+        SIMD_FLAGS = -mlasx
     else
         SIMD_FLAGS =
     endif
