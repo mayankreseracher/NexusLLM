@@ -42,7 +42,17 @@ elseif(UNIX)
     elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm" OR CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
         message(STATUS "[Nexus Engine] Detected Linux aarch64 - Enabling ARM NEON")
         add_compile_options(-march=armv8-a+simd)
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "riscv64")
+        message(STATUS "[Nexus Engine] Detected Linux riscv64 - Enabling RV64GC")
+        add_compile_options(-march=rv64gc)
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "ppc64")
+        message(STATUS "[Nexus Engine] Detected Linux ppc64 - Enabling VSX")
+        add_compile_options(-mvsx)
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "loongarch64")
+        message(STATUS "[Nexus Engine] Detected Linux loongarch64 - Enabling LASX")
+        add_compile_options(-mlasx)
     endif()
+    add_compile_definitions(_USE_MATH_DEFINES)
     set(CMAKE_SHARED_LIBRARY_SUFFIX ".so")
 elseif(WIN32)
     set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
@@ -67,6 +77,8 @@ add_library(nexus_engine SHARED
     src/ssm_gdn.cpp
     src/transformer_engine.cpp
     src/forward_pass.cpp
+    src/tensor_parallel.cpp
+    src/qwen35_moe_engine.cpp
     src/nexus_engine.cpp
     src/nexus_abi.cpp
     src/nexus_backend.cpp
@@ -1200,6 +1212,26 @@ add_executable(test_cachemir_homomorphic tests/test_cachemir_homomorphic.cpp)
 target_link_libraries(test_cachemir_homomorphic PRIVATE nexus_engine)
 if(UNIX AND NOT APPLE)
     target_link_libraries(test_cachemir_homomorphic PRIVATE pthread)
+endif()
+
+# Multi-GPU / Multi-Device Tensor Parallelism Tests
+add_executable(test_ring_allreduce tests/test_ring_allreduce.cpp)
+target_link_libraries(test_ring_allreduce PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_ring_allreduce PRIVATE pthread)
+endif()
+
+add_executable(test_tensor_parallel tests/test_tensor_parallel.cpp)
+target_link_libraries(test_tensor_parallel PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_tensor_parallel PRIVATE pthread)
+endif()
+
+# Post-Training BF16 & HF Checkpoint Evaluation Tests
+add_executable(test_post_training_eval tests/test_post_training_eval.cpp)
+target_link_libraries(test_post_training_eval PRIVATE nexus_engine)
+if(UNIX AND NOT APPLE)
+    target_link_libraries(test_post_training_eval PRIVATE pthread)
 endif()
 
 # ============================================================================

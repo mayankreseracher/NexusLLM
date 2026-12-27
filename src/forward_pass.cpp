@@ -19,7 +19,7 @@ ForwardPassExecutor::ForwardPassExecutor(
         num_layers_ = metadata_.num_hidden_layers > 0 ? metadata_.num_hidden_layers : 4;
         num_heads_ = metadata_.num_attention_heads > 0 ? metadata_.num_attention_heads : 4;
         num_kv_heads_ = metadata_.num_key_value_heads > 0 ? metadata_.num_key_value_heads : num_heads_;
-        head_dim_ = hidden_size_ / num_heads_;
+        head_dim_ = (metadata_.head_dim > 0) ? metadata_.head_dim : (hidden_size_ / num_heads_);
         vocab_size_ = metadata_.vocab_size > 0 ? metadata_.vocab_size : 32000;
     } else {
         // Fast, deterministic dimensions for standalone micro-benchmarks / tests without an external model file
@@ -369,6 +369,11 @@ int32_t ForwardPassExecutor::forward_token(
             for (size_t i = 0; i < hidden_size_; ++i) {
                 act_hidden_[i] = QuantizationKernel::fp16_to_fp32(emb_row[i]);
             }
+        } else if (dt_emb == DataType::BF16) {
+            const uint16_t* emb_row = static_cast<const uint16_t*>(emb_raw) + (safe_tok * hidden_size_);
+            for (size_t i = 0; i < hidden_size_; ++i) {
+                act_hidden_[i] = QuantizationKernel::bf16_to_fp32(emb_row[i]);
+            }
         } else if (dt_emb == DataType::GGUF_Q4_0) {
             size_t blocks_per_row = hidden_size_ / 32;
             const BlockQ4_0* blocks = static_cast<const BlockQ4_0*>(emb_raw) + (safe_tok * blocks_per_row);
@@ -528,7 +533,7 @@ int32_t ForwardPassExecutor::forward_token(
         paged_attention_cpu(act_q_.data(), block_table, l, pos, act_attn_out_.data());
 
         // Attention output projection and residual: hidden = hidden + gemv(attn, w_o)
-        TransformerOps::matmul_vec_dispatch(wo, dt_wo, act_attn_out_.data(), act_attn_proj_.data(), hidden_size_, hidden_size_);
+        TransformerOps::matmul_vec_dispatch(wo, dt_wo, act_attn_out_.data(), act_attn_proj_.data(), hidden_size_, num_heads_ * head_dim_);
         for (size_t i = 0; i < hidden_size_; ++i) {
             act_hidden_[i] += act_attn_proj_[i];
         }

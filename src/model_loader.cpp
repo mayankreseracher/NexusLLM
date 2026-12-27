@@ -5,6 +5,10 @@
 #include <cstring>
 #include <vector>
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <set>
 
 #if defined(NEXUS_PLATFORM_WINDOWS)
     #ifndef WIN32_LEAN_AND_MEAN
@@ -22,6 +26,22 @@
 #endif
 
 namespace nexus {
+
+std::string ModelMetadata::normalize_architecture_family(const std::string& raw) {
+    std::string s;
+    s.reserve(raw.size());
+    for (unsigned char c : raw) s.push_back(static_cast<char>(std::tolower(c)));
+    if (s.find("kimi") != std::string::npos || s.find("moonshot") != std::string::npos) return "kimi";
+    if (s.find("glm") != std::string::npos || s.find("chatglm") != std::string::npos) return "glm";
+    if (s.find("minimax") != std::string::npos) return "minimax";
+    if (s.find("deepseek") != std::string::npos) return "deepseek";
+    if (s.find("qwen") != std::string::npos) return "qwen";
+    if (s.find("mixtral") != std::string::npos || s.find("mistral") != std::string::npos) return "mistral";
+    if (s.find("gemma") != std::string::npos) return "gemma";
+    if (s.find("phi") != std::string::npos) return "phi";
+    if (s.find("llama") != std::string::npos) return "llama";
+    return s.empty() ? "llama" : s;
+}
 
 UniversalModelLoader::UniversalModelLoader(std::shared_ptr<MemoryTierManager> tier_mgr)
     : tier_mgr_(tier_mgr) {}
@@ -287,7 +307,7 @@ void UniversalModelLoader::register_aliases(const std::string& name, DataType dt
             add_alias(blk_pfx + "ffn_down");
             add_alias(hf_pfx + "mlp.down_proj.weight");
         }
-        // Biases (Qwen uses QKV biases)
+        // Biases (Qwen & GLM use QKV biases)
         else if (suffix == "attn_q.bias" || suffix == "wq.bias" || suffix == "self_attn.q_proj.bias") {
             add_alias(canon_pfx + "wq.bias");
             add_alias(blk_pfx + "attn_q.bias");
@@ -303,6 +323,52 @@ void UniversalModelLoader::register_aliases(const std::string& name, DataType dt
             add_alias(blk_pfx + "attn_v.bias");
             add_alias(hf_pfx + "self_attn.v_proj.bias");
         }
+        // GLM fused QKV / Gate-Up & ChatGLM encoder layers
+        else if (suffix == "self_attention.query_key_value.weight" || suffix == "self_attn.qkv_proj.weight") {
+            add_alias(canon_pfx + "qkv_proj.weight");
+            add_alias(hf_pfx + "self_attn.qkv_proj.weight");
+        }
+        else if (suffix == "mlp.dense_h_to_4h.weight" || suffix == "mlp.gate_up_proj.weight") {
+            add_alias(canon_pfx + "gate_up_proj.weight");
+            add_alias(hf_pfx + "mlp.gate_up_proj.weight");
+        }
+        else if (suffix == "mlp.dense_4h_to_h.weight") {
+            add_alias(canon_pfx + "ffn_down");
+            add_alias(canon_pfx + "ffn_down.weight");
+            add_alias(blk_pfx + "ffn_down.weight");
+            add_alias(hf_pfx + "mlp.down_proj.weight");
+        }
+        // Kimi K2/K3, Moonshot & DeepSeek-V3 MLA projections
+        else if (suffix == "self_attn.kv_a_proj_with_mqa.weight" || suffix == "attn_kv_a_mqa.weight") {
+            add_alias(canon_pfx + "kv_a_proj_with_mqa.weight");
+            add_alias(blk_pfx + "attn_kv_a_mqa.weight");
+        }
+        else if (suffix == "self_attn.kv_b_proj.weight" || suffix == "attn_kv_b.weight") {
+            add_alias(canon_pfx + "kv_b_proj.weight");
+            add_alias(blk_pfx + "attn_kv_b.weight");
+        }
+        else if (suffix == "self_attn.q_a_proj.weight" || suffix == "attn_q_a.weight") {
+            add_alias(canon_pfx + "q_a_proj.weight");
+            add_alias(blk_pfx + "attn_q_a.weight");
+        }
+        else if (suffix == "self_attn.q_b_proj.weight" || suffix == "attn_q_b.weight") {
+            add_alias(canon_pfx + "q_b_proj.weight");
+            add_alias(blk_pfx + "attn_q_b.weight");
+        }
+        else if (suffix == "self_attn.kv_a_layernorm.weight" || suffix == "attn_kv_a_norm.weight") {
+            add_alias(canon_pfx + "kv_a_layernorm.weight");
+            add_alias(blk_pfx + "attn_kv_a_norm.weight");
+        }
+        else if (suffix == "self_attn.q_a_layernorm.weight" || suffix == "attn_q_a_norm.weight") {
+            add_alias(canon_pfx + "q_a_layernorm.weight");
+            add_alias(blk_pfx + "attn_q_a_norm.weight");
+        }
+        // MoE Router Gate (Qwen, Kimi, DeepSeek, GLM-4-MoE, MiniMax)
+        else if (suffix == "mlp.gate.weight" || suffix == "block_sparse_moe.gate.weight" || suffix == "ffn_gate_inp.weight") {
+            add_alias(canon_pfx + "moe_gate.weight");
+            add_alias(blk_pfx + "ffn_gate_inp.weight");
+            add_alias(hf_pfx + "mlp.gate.weight");
+        }
         // Layer MTP tensors (e.g. blk.{l}.mtp_head.weight, blk.{l}.mtp_head.0.weight)
         else if (suffix.find("mtp") != std::string::npos) {
             add_alias(canon_pfx + suffix);
@@ -315,10 +381,358 @@ void UniversalModelLoader::register_aliases(const std::string& name, DataType dt
     }
 }
 
+namespace {
+
+std::string trim_ws(const std::string& s) {
+    size_t a = 0;
+    while (a < s.size() && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    size_t b = s.size();
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return s.substr(a, b - a);
+}
+
+size_t skip_ws(const std::string& s, size_t pos) {
+    while (pos < s.size() && std::isspace(static_cast<unsigned char>(s[pos]))) ++pos;
+    return pos;
+}
+
+bool parse_json_string_at(const std::string& s, size_t& pos, std::string& out) {
+    pos = skip_ws(s, pos);
+    if (pos >= s.size() || s[pos] != '"') return false;
+    ++pos;
+    out.clear();
+    while (pos < s.size()) {
+        char ch = s[pos++];
+        if (ch == '\\' && pos < s.size()) {
+            char esc = s[pos++];
+            switch (esc) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                default: out.push_back(esc); break;
+            }
+        } else if (ch == '"') {
+            return true;
+        } else {
+            out.push_back(ch);
+        }
+    }
+    return false;
+}
+
+size_t find_matching_delim(const std::string& s, size_t open_pos, char open_ch, char close_ch) {
+    if (open_pos >= s.size() || s[open_pos] != open_ch) return std::string::npos;
+    int depth = 0;
+    bool in_str = false;
+    for (size_t i = open_pos; i < s.size(); ++i) {
+        char ch = s[i];
+        if (in_str) {
+            if (ch == '\\' && i + 1 < s.size()) {
+                ++i;
+            } else if (ch == '"') {
+                in_str = false;
+            }
+            continue;
+        }
+        if (ch == '"') {
+            in_str = true;
+        } else if (ch == open_ch) {
+            ++depth;
+        } else if (ch == close_ch) {
+            --depth;
+            if (depth == 0) return i;
+        }
+    }
+    return std::string::npos;
+}
+
+bool extract_json_value_raw(const std::string& obj, const std::string& key, std::string& out_raw) {
+    std::string pattern = "\"" + key + "\"";
+    size_t pos = 0;
+    while ((pos = obj.find(pattern, pos)) != std::string::npos) {
+        size_t after = skip_ws(obj, pos + pattern.size());
+        if (after < obj.size() && obj[after] == ':') {
+            size_t v_start = skip_ws(obj, after + 1);
+            if (v_start >= obj.size()) return false;
+            char first = obj[v_start];
+            if (first == '"') {
+                size_t p = v_start;
+                std::string tmp;
+                if (parse_json_string_at(obj, p, tmp)) {
+                    out_raw = "\"" + tmp + "\"";
+                    return true;
+                }
+                return false;
+            } else if (first == '{') {
+                size_t v_end = find_matching_delim(obj, v_start, '{', '}');
+                if (v_end == std::string::npos) return false;
+                out_raw = obj.substr(v_start, v_end - v_start + 1);
+                return true;
+            } else if (first == '[') {
+                size_t v_end = find_matching_delim(obj, v_start, '[', ']');
+                if (v_end == std::string::npos) return false;
+                out_raw = obj.substr(v_start, v_end - v_start + 1);
+                return true;
+            } else {
+                size_t v_end = v_start;
+                while (v_end < obj.size() && obj[v_end] != ',' && obj[v_end] != '}' && obj[v_end] != ']' &&
+                       !std::isspace(static_cast<unsigned char>(obj[v_end]))) {
+                    ++v_end;
+                }
+                out_raw = obj.substr(v_start, v_end - v_start);
+                return !out_raw.empty();
+            }
+        }
+        pos += pattern.size();
+    }
+    return false;
+}
+
+std::vector<uint64_t> parse_uint_array(const std::string& arr_str) {
+    std::vector<uint64_t> vals;
+    size_t i = 0;
+    while (i < arr_str.size()) {
+        if (std::isdigit(static_cast<unsigned char>(arr_str[i]))) {
+            size_t j = i;
+            while (j < arr_str.size() && std::isdigit(static_cast<unsigned char>(arr_str[j]))) ++j;
+            vals.push_back(std::stoull(arr_str.substr(i, j - i)));
+            i = j;
+        } else {
+            ++i;
+        }
+    }
+    return vals;
+}
+
+std::vector<std::string> parse_safetensors_index_shards(const std::string& index_json) {
+    std::vector<std::string> ordered;
+    std::set<std::string> seen;
+    std::string wm_raw;
+    if (!extract_json_value_raw(index_json, "weight_map", wm_raw) || wm_raw.front() != '{') {
+        return ordered;
+    }
+    size_t p = 1;
+    while (p < wm_raw.size()) {
+        p = skip_ws(wm_raw, p);
+        if (p >= wm_raw.size() || wm_raw[p] == '}') break;
+        if (wm_raw[p] == ',') { ++p; continue; }
+        std::string key, val;
+        if (!parse_json_string_at(wm_raw, p, key)) break;
+        p = skip_ws(wm_raw, p);
+        if (p >= wm_raw.size() || wm_raw[p] != ':') break;
+        ++p;
+        if (!parse_json_string_at(wm_raw, p, val)) break;
+        if (!val.empty() && seen.insert(val).second) {
+            ordered.push_back(val);
+        }
+    }
+    return ordered;
+}
+
+void update_max_layer_from_name(const std::string& t_name, size_t& max_layer, bool& found_layer) {
+    auto check_prefix = [&](const std::string& pfx) {
+        size_t pos = t_name.find(pfx);
+        if (pos == std::string::npos) return;
+        size_t d0 = pos + pfx.size();
+        size_t dot = t_name.find('.', d0);
+        if (dot != std::string::npos && dot > d0) {
+            try {
+                size_t l_idx = std::stoul(t_name.substr(d0, dot - d0));
+                if (!found_layer || l_idx > max_layer) {
+                    max_layer = l_idx;
+                    found_layer = true;
+                }
+            } catch (...) {}
+        }
+    };
+    check_prefix("model.layers.");
+    if (t_name.find("model.layers.") == std::string::npos) {
+        check_prefix("layers.");
+    }
+    check_prefix("blk.");
+    check_prefix("transformer.h.");
+}
+
+} // namespace
+
+bool UniversalModelLoader::load_hf_config_json(const std::string& config_path) {
+    std::ifstream f(config_path);
+    if (!f.is_open()) return false;
+    std::string cfg((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    if (cfg.empty()) return false;
+
+    std::string raw;
+    if (extract_json_value_raw(cfg, "model_type", raw) && raw.size() >= 2 && raw.front() == '"') {
+        metadata_.architecture = raw.substr(1, raw.size() - 2);
+    } else if (extract_json_value_raw(cfg, "architectures", raw) && raw.front() == '[') {
+        size_t q0 = raw.find('"');
+        if (q0 != std::string::npos) {
+            size_t q1 = raw.find('"', q0 + 1);
+            if (q1 != std::string::npos) metadata_.architecture = raw.substr(q0 + 1, q1 - q0 - 1);
+        }
+    }
+
+    auto read_u32 = [&](const char* k, uint32_t& dst) -> bool {
+        if (extract_json_value_raw(cfg, k, raw) && raw != "null") {
+            try {
+                dst = static_cast<uint32_t>(std::stoul(trim_ws(raw)));
+                return true;
+            } catch (...) {}
+        }
+        return false;
+    };
+    auto read_f32 = [&](const char* k, float& dst) -> bool {
+        if (extract_json_value_raw(cfg, k, raw) && raw != "null") {
+            try {
+                dst = std::stof(trim_ws(raw));
+                return true;
+            } catch (...) {}
+        }
+        return false;
+    };
+
+    read_u32("vocab_size", metadata_.vocab_size);
+    read_u32("hidden_size", metadata_.hidden_size);
+    read_u32("intermediate_size", metadata_.intermediate_size);
+    read_u32("num_hidden_layers", metadata_.num_hidden_layers);
+    read_u32("num_attention_heads", metadata_.num_attention_heads);
+    if (!read_u32("num_key_value_heads", metadata_.num_key_value_heads)) {
+        metadata_.num_key_value_heads = metadata_.num_attention_heads;
+    }
+    read_u32("head_dim", metadata_.head_dim);
+    read_u32("max_position_embeddings", metadata_.max_position_embeddings);
+    read_f32("rms_norm_eps", metadata_.rms_norm_eps);
+    read_f32("rope_theta", metadata_.rope_theta);
+    if (read_u32("num_local_experts", metadata_.num_experts) ||
+        read_u32("num_experts", metadata_.num_experts) ||
+        read_u32("n_routed_experts", metadata_.num_experts)) {
+        metadata_.is_moe = (metadata_.num_experts > 1);
+    }
+    read_u32("num_experts_per_tok", metadata_.num_experts_per_tok);
+    read_u32("n_shared_experts", metadata_.num_shared_experts);
+
+    // MLA parameters (Kimi K2/K3, Moonshot, DeepSeek-V2/V3)
+    if (read_u32("kv_lora_rank", metadata_.kv_lora_rank) && metadata_.kv_lora_rank > 0) {
+        metadata_.is_mla = true;
+    }
+    read_u32("q_lora_rank", metadata_.q_lora_rank);
+    read_u32("qk_nope_head_dim", metadata_.qk_nope_head_dim);
+    read_u32("qk_rope_head_dim", metadata_.qk_rope_head_dim);
+    read_u32("v_head_dim", metadata_.v_head_dim);
+
+    // GLM partial RoPE & QKV bias
+    read_f32("partial_rotary_factor", metadata_.partial_rotary_factor);
+    if (extract_json_value_raw(cfg, "add_qkv_bias", raw) || extract_json_value_raw(cfg, "qkv_bias", raw)) {
+        metadata_.has_qkv_bias = (raw.find("true") != std::string::npos);
+    }
+
+    metadata_.architecture_family = ModelMetadata::normalize_architecture_family(metadata_.architecture);
+    if (metadata_.architecture_family == "minimax") {
+        metadata_.is_hybrid_linear_attn = true;
+    }
+
+    config_loaded_ = true;
+    return true;
+}
+
 NexusStatus UniversalModelLoader::load_model(const std::string& model_path) {
-    if (model_path.find(".safetensors") != std::string::npos) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path p(model_path);
+
+    config_loaded_ = false;
+    metadata_ = ModelMetadata{};
+
+    if (fs::is_directory(p, ec)) {
+        fs::path cfg_p = p / "config.json";
+        if (fs::exists(cfg_p, ec)) {
+            load_hf_config_json(cfg_p.string());
+        }
+
+        fs::path idx_p = p / "model.safetensors.index.json";
+        if (fs::exists(idx_p, ec)) {
+            std::ifstream idxf(idx_p.string());
+            std::string idx_json((std::istreambuf_iterator<char>(idxf)), std::istreambuf_iterator<char>());
+            auto shards = parse_safetensors_index_shards(idx_json);
+            if (!shards.empty()) {
+                detected_format_ = ModelFormat::SAFETENSORS;
+                for (size_t i = 0; i < shards.size(); ++i) {
+                    NexusStatus st = load_safetensors_shard((p / shards[i]).string(), i == 0);
+                    if (st != NexusStatus::SUCCESS) return st;
+                }
+                finalize_safetensors_load();
+                return NexusStatus::SUCCESS;
+            }
+        }
+
+        fs::path single_st = p / "model.safetensors";
+        if (fs::exists(single_st, ec)) {
+            detected_format_ = ModelFormat::SAFETENSORS;
+            NexusStatus st = load_safetensors_shard(single_st.string(), true);
+            if (st == NexusStatus::SUCCESS) finalize_safetensors_load();
+            return st;
+        }
+
+        std::vector<fs::path> st_files;
+        std::vector<fs::path> gguf_files;
+        for (const auto& entry : fs::directory_iterator(p, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            auto ext = entry.path().extension().string();
+            if (ext == ".safetensors") st_files.push_back(entry.path());
+            else if (ext == ".gguf") gguf_files.push_back(entry.path());
+        }
+        std::sort(st_files.begin(), st_files.end());
+        std::sort(gguf_files.begin(), gguf_files.end());
+
+        if (!st_files.empty()) {
+            detected_format_ = ModelFormat::SAFETENSORS;
+            for (size_t i = 0; i < st_files.size(); ++i) {
+                NexusStatus st = load_safetensors_shard(st_files[i].string(), i == 0);
+                if (st != NexusStatus::SUCCESS) return st;
+            }
+            finalize_safetensors_load();
+            return NexusStatus::SUCCESS;
+        }
+        if (!gguf_files.empty()) {
+            detected_format_ = ModelFormat::GGUF;
+            return load_gguf(gguf_files[0].string());
+        }
+
+        std::cerr << "[UniversalModelLoader] No supported model files found in directory: " << model_path << std::endl;
+        return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
+    }
+
+    if (model_path.find(".index.json") != std::string::npos) {
+        fs::path parent = p.parent_path();
+        if (!parent.empty() && fs::exists(parent / "config.json", ec)) {
+            load_hf_config_json((parent / "config.json").string());
+        }
+        std::ifstream idxf(model_path);
+        std::string idx_json((std::istreambuf_iterator<char>(idxf)), std::istreambuf_iterator<char>());
+        auto shards = parse_safetensors_index_shards(idx_json);
+        if (shards.empty()) return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
         detected_format_ = ModelFormat::SAFETENSORS;
-        return load_safetensors(model_path);
+        for (size_t i = 0; i < shards.size(); ++i) {
+            fs::path sp = parent.empty() ? fs::path(shards[i]) : (parent / shards[i]);
+            NexusStatus st = load_safetensors_shard(sp.string(), i == 0);
+            if (st != NexusStatus::SUCCESS) return st;
+        }
+        finalize_safetensors_load();
+        return NexusStatus::SUCCESS;
+    }
+
+    if (model_path.find(".safetensors") != std::string::npos) {
+        fs::path parent = p.parent_path();
+        if (!parent.empty() && fs::exists(parent / "config.json", ec)) {
+            load_hf_config_json((parent / "config.json").string());
+        }
+        detected_format_ = ModelFormat::SAFETENSORS;
+        NexusStatus st = load_safetensors_shard(model_path, true);
+        if (st == NexusStatus::SUCCESS) finalize_safetensors_load();
+        return st;
     } else if (model_path.find(".gguf") != std::string::npos) {
         detected_format_ = ModelFormat::GGUF;
         return load_gguf(model_path);
@@ -330,16 +744,34 @@ NexusStatus UniversalModelLoader::load_model(const std::string& model_path) {
         return load_onnx(model_path);
     } else {
         detected_format_ = ModelFormat::RAW_BINARY;
-        return load_safetensors(model_path);
+        NexusStatus st = load_safetensors_shard(model_path, true);
+        if (st == NexusStatus::SUCCESS) finalize_safetensors_load();
+        return st;
     }
 }
 
 NexusStatus UniversalModelLoader::load_safetensors(const std::string& filepath) {
-    if (tier_mgr_) {
-        tier_mgr_->clear_registry();
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    config_loaded_ = false;
+    metadata_ = ModelMetadata{};
+    fs::path parent = fs::path(filepath).parent_path();
+    if (!parent.empty() && fs::exists(parent / "config.json", ec)) {
+        load_hf_config_json((parent / "config.json").string());
     }
-    loaded_tensors_.clear();
-    vocab_view_.clear();
+    NexusStatus st = load_safetensors_shard(filepath, true);
+    if (st == NexusStatus::SUCCESS) finalize_safetensors_load();
+    return st;
+}
+
+NexusStatus UniversalModelLoader::load_safetensors_shard(const std::string& filepath, bool clear_existing) {
+    if (clear_existing) {
+        if (tier_mgr_) {
+            tier_mgr_->clear_registry();
+        }
+        loaded_tensors_.clear();
+        vocab_view_.clear();
+    }
 
     std::ifstream file(filepath, std::ios::binary);
     if (!file.is_open()) {
@@ -347,35 +779,57 @@ NexusStatus UniversalModelLoader::load_safetensors(const std::string& filepath) 
         return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
     }
 
-    // Read 8-byte header size
     uint64_t header_size = 0;
     file.read(reinterpret_cast<char*>(&header_size), sizeof(header_size));
-    if (!file.good() || header_size == 0 || header_size > 100 * 1024 * 1024) {
-        // Fallback for mock or raw testing
+    if (!file.good() || header_size == 0 || header_size > 100ULL * 1024 * 1024) {
         std::cerr << "[UniversalModelLoader] Invalid SafeTensors header size: " << header_size << std::endl;
         return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
     }
 
     std::string header_json(header_size, '\0');
     file.read(&header_json[0], header_size);
+    if (!file.good()) {
+        return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
+    }
 
     uint64_t data_base_offset = 8 + header_size;
 
-    // Simple robust tokenizer for SafeTensors JSON header
-    // Extracts tensor name, dtype, shape, and data_offsets
-    size_t pos = 0;
-    while ((pos = header_json.find("\"dtype\":", pos)) != std::string::npos) {
-        // Find tensor name preceding this dtype
-        size_t name_end = header_json.rfind("\":", pos);
-        if (name_end == std::string::npos) break;
-        size_t name_start = header_json.rfind("\"", name_end - 1);
-        if (name_start == std::string::npos) break;
-        std::string t_name = header_json.substr(name_start + 1, name_end - name_start - 1);
+    size_t pos = skip_ws(header_json, 0);
+    if (pos >= header_json.size() || header_json[pos] != '{') {
+        return NexusStatus::ERROR_FORMAT_UNSUPPORTED;
+    }
+    ++pos;
 
-        // Extract dtype
-        size_t dt_start = header_json.find("\"", pos + 8);
-        size_t dt_end = header_json.find("\"", dt_start + 1);
-        std::string dt_str = header_json.substr(dt_start + 1, dt_end - dt_start - 1);
+    while (pos < header_json.size()) {
+        pos = skip_ws(header_json, pos);
+        if (pos >= header_json.size() || header_json[pos] == '}') break;
+        if (header_json[pos] == ',') { ++pos; continue; }
+
+        std::string t_name;
+        if (!parse_json_string_at(header_json, pos, t_name)) break;
+        pos = skip_ws(header_json, pos);
+        if (pos >= header_json.size() || header_json[pos] != ':') break;
+        ++pos;
+        pos = skip_ws(header_json, pos);
+        if (pos >= header_json.size() || header_json[pos] != '{') break;
+        size_t obj_end = find_matching_delim(header_json, pos, '{', '}');
+        if (obj_end == std::string::npos) break;
+
+        std::string obj_str = header_json.substr(pos, obj_end - pos + 1);
+        pos = obj_end + 1;
+
+        if (t_name == "__metadata__") {
+            continue;
+        }
+
+        std::string dt_raw, shape_raw, offsets_raw;
+        if (!extract_json_value_raw(obj_str, "dtype", dt_raw) ||
+            !extract_json_value_raw(obj_str, "data_offsets", offsets_raw)) {
+            continue;
+        }
+        std::string dt_str = (dt_raw.size() >= 2 && dt_raw.front() == '"')
+            ? dt_raw.substr(1, dt_raw.size() - 2)
+            : dt_raw;
 
         DataType dt = DataType::FP32;
         if (dt_str == "F16") dt = DataType::FP16;
@@ -383,51 +837,97 @@ NexusStatus UniversalModelLoader::load_safetensors(const std::string& filepath) 
         else if (dt_str == "F8_E4M3") dt = DataType::FP8_E4M3;
         else if (dt_str == "I8") dt = DataType::INT8;
 
-        // Extract data offsets: "data_offsets": [start, end]
-        size_t do_pos = header_json.find("\"data_offsets\":", pos);
-        if (do_pos != std::string::npos) {
-            size_t b_open = header_json.find("[", do_pos);
-            size_t comma = header_json.find(",", b_open);
-            size_t b_close = header_json.find("]", comma);
-            uint64_t o_start = std::stoull(header_json.substr(b_open + 1, comma - b_open - 1));
-            uint64_t o_end = std::stoull(header_json.substr(comma + 1, b_close - comma - 1));
-            size_t t_bytes = o_end - o_start;
+        auto offsets = parse_uint_array(offsets_raw);
+        if (offsets.size() < 2 || offsets[1] < offsets[0]) continue;
+        uint64_t o_start = offsets[0];
+        uint64_t o_end = offsets[1];
+        size_t t_bytes = static_cast<size_t>(o_end - o_start);
 
-            TensorShape shape;
-            shape.dims = { t_bytes / 4 }; // linear or inferred shape
+        TensorShape shape;
+        if (extract_json_value_raw(obj_str, "shape", shape_raw)) {
+            auto dims_u64 = parse_uint_array(shape_raw);
+            for (uint64_t d : dims_u64) shape.dims.push_back(static_cast<size_t>(d));
+        }
+        if (shape.dims.empty()) {
+            size_t bits = get_element_size_bits(dt);
+            size_t elem_bytes = std::max<size_t>(1, (bits + 7) / 8);
+            shape.dims = { t_bytes / elem_bytes };
+        }
 
-            // Stream raw tensor directly into Tier 1 (Host System RAM)
-            file.seekg(data_base_offset + o_start);
-            std::vector<char> buf(t_bytes);
-            file.read(buf.data(), t_bytes);
+        file.seekg(static_cast<std::streamoff>(data_base_offset + o_start));
+        std::vector<char> buf(t_bytes);
+        if (t_bytes > 0) {
+            file.read(buf.data(), static_cast<std::streamsize>(t_bytes));
+        }
 
+        if (tier_mgr_) {
             tier_mgr_->register_parameter(t_name, dt, shape, buf.data());
             loaded_tensors_.push_back(t_name);
-
             auto tv = tier_mgr_->get_tensor_view(t_name);
             if (tv && tv->host_ptr) {
                 register_aliases(t_name, dt, shape, tv->host_ptr);
             }
         }
+    }
+    return NexusStatus::SUCCESS;
+}
 
-        pos = dt_end + 1;
+void UniversalModelLoader::finalize_safetensors_load() {
+    if (tier_mgr_) {
+        auto tv_st_out = tier_mgr_->get_tensor_view("lm_head");
+        if (!tv_st_out) tv_st_out = tier_mgr_->get_tensor_view("output.weight");
+        auto tv_st_emb = tier_mgr_->get_tensor_view("token_embd");
+        if (!tv_st_emb) tv_st_emb = tier_mgr_->get_tensor_view("token_embd.weight");
+        if (!tv_st_out && tv_st_emb) {
+            tier_mgr_->register_parameter_mapped("output.weight", tv_st_emb->dtype, tv_st_emb->shape, tv_st_emb->host_ptr);
+            tier_mgr_->register_parameter_mapped("lm_head", tv_st_emb->dtype, tv_st_emb->shape, tv_st_emb->host_ptr);
+        }
+
+        if (!config_loaded_) {
+            size_t max_l = 0;
+            bool found_l = false;
+            for (const auto& name : loaded_tensors_) {
+                update_max_layer_from_name(name, max_l, found_l);
+            }
+            if (found_l) {
+                metadata_.num_hidden_layers = static_cast<uint32_t>(max_l + 1);
+            }
+            if (tv_st_emb && tv_st_emb->shape.dims.size() >= 2) {
+                metadata_.vocab_size = static_cast<uint32_t>(tv_st_emb->shape.dims[0]);
+                metadata_.hidden_size = static_cast<uint32_t>(tv_st_emb->shape.dims[1]);
+            }
+            if (auto* tv_gate = tier_mgr_->get_tensor_view("layers.0.ffn_gate")) {
+                if (tv_gate->shape.dims.size() >= 2) {
+                    metadata_.intermediate_size = static_cast<uint32_t>(tv_gate->shape.dims[0]);
+                }
+            }
+            if (metadata_.hidden_size > 0) {
+                uint32_t heads = (metadata_.hidden_size >= 64) ? (metadata_.hidden_size / 64) : 4;
+                if (heads == 0) heads = 4;
+                while (heads > 1 && (metadata_.hidden_size % heads) != 0) --heads;
+                metadata_.num_attention_heads = heads;
+                metadata_.num_key_value_heads = heads;
+                if (auto* tv_wk = tier_mgr_->get_tensor_view("layers.0.wk")) {
+                    if (tv_wk->shape.dims.size() >= 2 && metadata_.num_attention_heads > 0) {
+                        uint32_t hd = metadata_.hidden_size / metadata_.num_attention_heads;
+                        if (hd > 0 && (tv_wk->shape.dims[0] % hd) == 0) {
+                            metadata_.num_key_value_heads = static_cast<uint32_t>(tv_wk->shape.dims[0] / hd);
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    // Weight tying fallback: if lm_head / output.weight is not present, alias to token_embd
-    auto tv_st_out = tier_mgr_->get_tensor_view("lm_head");
-    if (!tv_st_out) tv_st_out = tier_mgr_->get_tensor_view("output.weight");
-    auto tv_st_emb = tier_mgr_->get_tensor_view("token_embd");
-    if (!tv_st_emb) tv_st_emb = tier_mgr_->get_tensor_view("token_embd.weight");
-    if (!tv_st_out && tv_st_emb) {
-        tier_mgr_->register_parameter_mapped("output.weight", tv_st_emb->dtype, tv_st_emb->shape, tv_st_emb->host_ptr);
-        tier_mgr_->register_parameter_mapped("lm_head", tv_st_emb->dtype, tv_st_emb->shape, tv_st_emb->host_ptr);
-    }
-
-    std::cout << "[UniversalModelLoader] Loaded " << loaded_tensors_.size() 
-              << " SafeTensors parameters into Tier 1 Host RAM." << std::endl;
+    std::cout << "[UniversalModelLoader] Loaded " << loaded_tensors_.size()
+              << " SafeTensors parameters into Tier 1 Host RAM ("
+              << metadata_.num_hidden_layers << " layers, hidden="
+              << metadata_.hidden_size << ", heads="
+              << metadata_.num_attention_heads << ", kv_heads="
+              << metadata_.num_key_value_heads << ", vocab="
+              << metadata_.vocab_size << ")." << std::endl;
     vocab_view_.is_mapped = !vocab_view_.tokens.empty();
     metadata_.is_loaded = true;
-    return NexusStatus::SUCCESS;
 }
 
 NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
@@ -673,6 +1173,11 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
             }
 
             if (is_num) {
+                if (val_type == 6 || val_type == 12) {
+                    metadata_.custom_attributes[key] = std::to_string(float_val);
+                } else {
+                    metadata_.custom_attributes[key] = std::to_string(uint_val);
+                }
                 if (key == "general.alignment") {
                     alignment = static_cast<uint32_t>(uint_val > 0 ? uint_val : 32);
                 } else if (key.find(".context_length") != std::string::npos) {
@@ -687,6 +1192,8 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
                     metadata_.num_key_value_heads = static_cast<uint32_t>(uint_val);
                 } else if (key.find(".attention.head_count") != std::string::npos) {
                     metadata_.num_attention_heads = static_cast<uint32_t>(uint_val);
+                } else if (key.find(".attention.key_length") != std::string::npos) {
+                    metadata_.head_dim = static_cast<uint32_t>(uint_val);
                 } else if (key.find(".rope.freq_base") != std::string::npos) {
                     metadata_.rope_theta = (float_val > 0.0f) ? float_val : static_cast<float>(uint_val);
                 } else if (key.find(".layer_norm_rms_epsilon") != std::string::npos || key.find(".rms_norm_eps") != std::string::npos) {
@@ -786,7 +1293,7 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
         else if (info.ggml_type == 12) dt = DataType::GGUF_Q4_K;
         else if (info.ggml_type == 13) dt = DataType::GGUF_Q5_K;
         else if (info.ggml_type == 14) dt = DataType::GGUF_Q6_K;
-        else if (info.ggml_type == 24 || info.ggml_type == 25) dt = DataType::BF16;
+        else if (info.ggml_type == 24 || info.ggml_type == 25 || info.ggml_type == 30) dt = DataType::BF16;
         else if (info.ggml_type == 39) dt = DataType::MXFP4;
         else {
             std::cerr << "[UniversalModelLoader] FATAL: Unsupported GGML type "
@@ -890,6 +1397,10 @@ NexusStatus UniversalModelLoader::load_gguf(const std::string& filepath) {
               << metadata_.vocab_size << ")." << std::endl;
 
     vocab_view_.is_mapped = !vocab_view_.tokens.empty();
+    metadata_.architecture_family = ModelMetadata::normalize_architecture_family(metadata_.architecture);
+    if (metadata_.architecture_family == "minimax") {
+        metadata_.is_hybrid_linear_attn = true;
+    }
     metadata_.is_loaded = true;
     return NexusStatus::SUCCESS;
 }

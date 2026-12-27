@@ -42,5 +42,42 @@ class TestContinuousBatch(unittest.TestCase):
         stats = self.batcher.get_throughput_stats()
         self.assertGreater(stats["speculative_speedup_factor"], 1.0)
 
+class _FakeNativeEngine:
+    """Minimal native engine exposing the owner-aware step API used by the
+    batcher's native delegation path."""
+
+    _engine_handle = object()
+
+    def __init__(self):
+        self.rid = None
+        self.calls = 0
+
+    def submit_request(self, rid, prompt, max_new):
+        self.rid = rid
+
+    def step_continuous_batch_ex(self, max_out=32):
+        self.calls += 1
+        if self.calls == 1:
+            return 1, [99], [self.rid], [self.rid]
+        return 0, [], [], []
+
+
+class TestNativeBatcherFinish(unittest.TestCase):
+    def test_native_finish_does_not_raise_and_records_request(self):
+        native = _FakeNativeEngine()
+        batcher = ContinuousBatchEngine(
+            native_engine=native,
+            vocab_size=100, target_dim=16, target_layers=1,
+            draft_dim=8, draft_layers=1,
+        )
+        rid = batcher.add_request([1, 2, 3], max_new_tokens=2)
+        first = batcher.step()
+        self.assertIn(rid, first)
+        self.assertEqual(first[rid], [99])
+        batcher.step()
+        self.assertIn(rid, batcher.finished_requests)
+        self.assertEqual(batcher.finished_requests[rid].generated_tokens, [99])
+
+
 if __name__ == "__main__":
     unittest.main()

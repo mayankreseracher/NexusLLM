@@ -60,8 +60,10 @@ MemoryTierManager::MemoryTierManager(size_t tier0_capacity_bytes, size_t tier1_c
     }
 
 #if defined(MADV_HUGEPAGE)
-    if (tier0_is_mmap_) madvise(tier0_raw_pool_, tier0_capacity_, MADV_HUGEPAGE);
-    if (tier1_is_mmap_) madvise(tier1_raw_pool_, tier1_capacity_, MADV_HUGEPAGE);
+    if (platform_profile_.has_transparent_hugepages) {
+        if (tier0_is_mmap_) madvise(tier0_raw_pool_, tier0_capacity_, MADV_HUGEPAGE);
+        if (tier1_is_mmap_) madvise(tier1_raw_pool_, tier1_capacity_, MADV_HUGEPAGE);
+    }
 #endif
 
 #else

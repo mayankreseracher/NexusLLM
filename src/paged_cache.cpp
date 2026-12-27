@@ -4,6 +4,19 @@
 #include <chrono>
 #include <cassert>
 #include <algorithm>
+#include <cstring>
+#if defined(NEXUS_PLATFORM_WINDOWS)
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
+    #include <windows.h>
+#else
+    #include <fcntl.h>
+    #include <unistd.h>
+#endif
 
 namespace nexus {
 
@@ -2158,6 +2171,220 @@ std::vector<int64_t> cachemir_homomorphic_add(
         out[i] = v;
     }
     return out;
+}
+
+// ============================================================================
+// MFlashKV (MiniMax-AI/MFlashKV): 4 KiB Page-Aligned NVMe Offload & Prefetch
+// ============================================================================
+size_t MFlashKVNvmeTier::align_to_page(size_t bytes, size_t page_size) {
+    if (page_size == 0) page_size = MFLASHKV_PAGE_SIZE;
+    return ((bytes + page_size - 1) / page_size) * page_size;
+}
+
+MFlashKVNvmeTier::MFlashKVNvmeTier(const MFlashKVConfig& cfg) : cfg_(cfg) {
+    if (cfg_.page_size_bytes == 0) cfg_.page_size_bytes = MFLASHKV_PAGE_SIZE;
+    stats_.page_size_bytes = cfg_.page_size_bytes;
+    if (!cfg_.backing_file_path.empty()) {
+#if defined(NEXUS_PLATFORM_WINDOWS)
+        HANDLE h = CreateFileA(
+            cfg_.backing_file_path.c_str(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            nullptr,
+            CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_RANDOM_ACCESS,
+            nullptr
+        );
+        if (h != INVALID_HANDLE_VALUE) {
+            win_handle_ = static_cast<void*>(h);
+        }
+#else
+        int fd = ::open(cfg_.backing_file_path.c_str(), O_CREAT | O_RDWR | O_TRUNC, 0644);
+        if (fd >= 0) {
+            posix_fd_ = fd;
+        }
+#endif
+    }
+}
+
+MFlashKVNvmeTier::~MFlashKVNvmeTier() {
+#if defined(NEXUS_PLATFORM_WINDOWS)
+    if (win_handle_) {
+        CloseHandle(static_cast<HANDLE>(win_handle_));
+        win_handle_ = nullptr;
+    }
+#else
+    if (posix_fd_ >= 0) {
+        ::close(posix_fd_);
+        posix_fd_ = -1;
+    }
+#endif
+}
+
+bool MFlashKVNvmeTier::write_aligned_slot(OffloadSlot& slot, const uint8_t* aligned_buf, size_t aligned_bytes) {
+#if defined(NEXUS_PLATFORM_WINDOWS)
+    if (win_handle_) {
+        LARGE_INTEGER li;
+        li.QuadPart = static_cast<LONGLONG>(slot.file_offset);
+        if (!SetFilePointerEx(static_cast<HANDLE>(win_handle_), li, nullptr, FILE_BEGIN)) return false;
+        DWORD written = 0;
+        if (!WriteFile(static_cast<HANDLE>(win_handle_), aligned_buf, static_cast<DWORD>(aligned_bytes), &written, nullptr)) {
+            return false;
+        }
+        return written == aligned_bytes;
+    }
+#else
+    if (posix_fd_ >= 0) {
+        ssize_t w = ::pwrite(posix_fd_, aligned_buf, aligned_bytes, static_cast<off_t>(slot.file_offset));
+        return w == static_cast<ssize_t>(aligned_bytes);
+    }
+#endif
+    slot.mem_fallback.assign(aligned_buf, aligned_buf + aligned_bytes);
+    return true;
+}
+
+bool MFlashKVNvmeTier::read_aligned_slot(const OffloadSlot& slot, uint8_t* out_aligned_buf, size_t aligned_bytes) const {
+#if defined(NEXUS_PLATFORM_WINDOWS)
+    if (win_handle_) {
+        LARGE_INTEGER li;
+        li.QuadPart = static_cast<LONGLONG>(slot.file_offset);
+        if (!SetFilePointerEx(static_cast<HANDLE>(win_handle_), li, nullptr, FILE_BEGIN)) return false;
+        DWORD bytes_read = 0;
+        if (!ReadFile(static_cast<HANDLE>(win_handle_), out_aligned_buf, static_cast<DWORD>(aligned_bytes), &bytes_read, nullptr)) {
+            return false;
+        }
+        return bytes_read == aligned_bytes;
+    }
+#else
+    if (posix_fd_ >= 0) {
+        ssize_t r = ::pread(posix_fd_, out_aligned_buf, aligned_bytes, static_cast<off_t>(slot.file_offset));
+        return r == static_cast<ssize_t>(aligned_bytes);
+    }
+#endif
+    if (slot.mem_fallback.size() < aligned_bytes) return false;
+    std::memcpy(out_aligned_buf, slot.mem_fallback.data(), aligned_bytes);
+    return true;
+}
+
+bool MFlashKVNvmeTier::offload_block(int32_t block_id, const KVBlock& blk) {
+    if (block_id < 0 || blk.storage.empty()) return false;
+    std::lock_guard<std::mutex> lk(mutex_);
+
+    const size_t raw_bytes = blk.storage.size() * sizeof(float);
+    const size_t aligned_bytes = align_to_page(raw_bytes, cfg_.page_size_bytes);
+    std::vector<uint8_t> aligned_buf(aligned_bytes, 0);
+    std::memcpy(aligned_buf.data(), blk.storage.data(), raw_bytes);
+
+    OffloadSlot slot;
+    auto it = slots_.find(block_id);
+    if (it != slots_.end() && it->second.aligned_bytes >= aligned_bytes) {
+        slot.file_offset = it->second.file_offset;
+    } else {
+        slot.file_offset = next_file_offset_;
+        next_file_offset_ += aligned_bytes;
+    }
+    slot.raw_floats = blk.storage.size();
+    slot.aligned_bytes = aligned_bytes;
+    slot.tokens_occupied = blk.tokens_occupied;
+    slot.compact_mode = blk.is_compact_mode;
+
+    if (!write_aligned_slot(slot, aligned_buf.data(), aligned_bytes)) return false;
+
+    slots_[block_id] = std::move(slot);
+    prefetch_cache_.erase(block_id);
+    stats_.offloaded_blocks++;
+    stats_.bytes_written_aligned += aligned_bytes;
+    stats_.active_offloaded_slots = slots_.size();
+    return true;
+}
+
+bool MFlashKVNvmeTier::reload_block(int32_t block_id, KVBlock& blk, size_t num_layers, size_t num_heads, size_t head_dim) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    auto it = slots_.find(block_id);
+    if (it == slots_.end()) return false;
+
+    const OffloadSlot& slot = it->second;
+    blk.ensure_storage(num_layers, num_heads, head_dim, slot.compact_mode);
+    blk.tokens_occupied = slot.tokens_occupied;
+
+    auto pf_it = prefetch_cache_.find(block_id);
+    if (pf_it != prefetch_cache_.end() && pf_it->second.size() == slot.raw_floats) {
+        std::memcpy(blk.storage.data(), pf_it->second.data(), slot.raw_floats * sizeof(float));
+        prefetch_cache_.erase(pf_it);
+        stats_.reloaded_blocks++;
+        return true;
+    }
+
+    std::vector<uint8_t> aligned_buf(slot.aligned_bytes, 0);
+    if (!read_aligned_slot(slot, aligned_buf.data(), slot.aligned_bytes)) return false;
+
+    const size_t copy_floats = std::min(slot.raw_floats, blk.storage.size());
+    std::memcpy(blk.storage.data(), aligned_buf.data(), copy_floats * sizeof(float));
+    stats_.reloaded_blocks++;
+    stats_.bytes_read_aligned += slot.aligned_bytes;
+    return true;
+}
+
+std::vector<int32_t> MFlashKVNvmeTier::select_sparse_prefetch_blocks(
+    const std::vector<int32_t>& candidate_block_ids,
+    const std::vector<float>& importance_scores,
+    size_t top_k
+) const {
+    const size_t n = std::min(candidate_block_ids.size(), importance_scores.size());
+    if (n == 0 || top_k == 0) return {};
+
+    std::vector<std::pair<float, int32_t>> ranked;
+    ranked.reserve(n);
+    for (size_t i = 0; i < n; ++i) {
+        ranked.emplace_back(importance_scores[i], candidate_block_ids[i]);
+    }
+    const size_t k = std::min(top_k, ranked.size());
+    std::partial_sort(ranked.begin(), ranked.begin() + k, ranked.end(),
+        [](const auto& a, const auto& b) { return a.first > b.first; });
+
+    std::vector<int32_t> selected;
+    selected.reserve(k);
+    for (size_t i = 0; i < k; ++i) selected.push_back(ranked[i].second);
+    return selected;
+}
+
+size_t MFlashKVNvmeTier::prefetch_sparse_blocks(
+    const std::vector<int32_t>& candidate_block_ids,
+    const std::vector<float>& importance_scores
+) {
+    auto selected = select_sparse_prefetch_blocks(candidate_block_ids, importance_scores, cfg_.prefetch_top_k);
+    std::lock_guard<std::mutex> lk(mutex_);
+    size_t count = 0;
+    for (int32_t bid : selected) {
+        if (prefetch_cache_.find(bid) != prefetch_cache_.end()) continue;
+        auto it = slots_.find(bid);
+        if (it == slots_.end()) continue;
+        const OffloadSlot& slot = it->second;
+        std::vector<uint8_t> aligned_buf(slot.aligned_bytes, 0);
+        if (!read_aligned_slot(slot, aligned_buf.data(), slot.aligned_bytes)) continue;
+        std::vector<float> vals(slot.raw_floats, 0.0f);
+        std::memcpy(vals.data(), aligned_buf.data(), slot.raw_floats * sizeof(float));
+        prefetch_cache_[bid] = std::move(vals);
+        stats_.prefetched_blocks++;
+        stats_.bytes_read_aligned += slot.aligned_bytes;
+        count++;
+    }
+    return count;
+}
+
+bool MFlashKVNvmeTier::is_offloaded(int32_t block_id) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return slots_.find(block_id) != slots_.end();
+}
+
+bool MFlashKVNvmeTier::is_prefetched(int32_t block_id) const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return prefetch_cache_.find(block_id) != prefetch_cache_.end();
+}
+
+MFlashKVStats MFlashKVNvmeTier::get_stats() const {
+    std::lock_guard<std::mutex> lk(mutex_);
+    return stats_;
 }
 
 } // namespace nexus

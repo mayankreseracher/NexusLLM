@@ -1196,4 +1196,87 @@ std::vector<int64_t> cachemir_homomorphic_add(
     const CachemirConfig& cfg
 );
 
+// ============================================================================
+// MFlashKV (MiniMax-AI/MFlashKV):
+// 4 KiB Page-Aligned NVMe SSD KV-Cache Offloading & Sparse-Attention Prefetch
+// ============================================================================
+constexpr size_t MFLASHKV_PAGE_SIZE = 4096;
+
+struct MFlashKVConfig {
+    bool enabled = false;
+    std::string backing_file_path;   // Empty => 4 KiB-aligned in-memory NVMe simulation pool
+    size_t page_size_bytes = MFLASHKV_PAGE_SIZE;
+    size_t prefetch_top_k = 16;      // Sparse attention top-K blocks to prefetch ahead
+};
+
+struct MFlashKVStats {
+    uint64_t offloaded_blocks = 0;
+    uint64_t reloaded_blocks = 0;
+    uint64_t prefetched_blocks = 0;
+    uint64_t bytes_written_aligned = 0;
+    uint64_t bytes_read_aligned = 0;
+    size_t page_size_bytes = MFLASHKV_PAGE_SIZE;
+    size_t active_offloaded_slots = 0;
+};
+
+class MFlashKVNvmeTier {
+public:
+    explicit MFlashKVNvmeTier(const MFlashKVConfig& cfg = {});
+    ~MFlashKVNvmeTier();
+
+    MFlashKVNvmeTier(const MFlashKVNvmeTier&) = delete;
+    MFlashKVNvmeTier& operator=(const MFlashKVNvmeTier&) = delete;
+
+    // Aligns byte size up to MFLASHKV_PAGE_SIZE (4096 B) for NVMe sector-aligned I/O
+    static size_t align_to_page(size_t bytes, size_t page_size = MFLASHKV_PAGE_SIZE);
+
+    // Offload a KVBlock's storage to NVMe (or 4 KiB-aligned backing store)
+    bool offload_block(int32_t block_id, const KVBlock& blk);
+
+    // Reload an offloaded KVBlock from NVMe into blk.storage and restore pointers
+    bool reload_block(int32_t block_id, KVBlock& blk, size_t num_layers, size_t num_heads, size_t head_dim);
+
+    // Select top-K sparse-attention blocks by importance score and stage them into prefetch cache
+    std::vector<int32_t> select_sparse_prefetch_blocks(
+        const std::vector<int32_t>& candidate_block_ids,
+        const std::vector<float>& importance_scores,
+        size_t top_k
+    ) const;
+
+    size_t prefetch_sparse_blocks(
+        const std::vector<int32_t>& candidate_block_ids,
+        const std::vector<float>& importance_scores
+    );
+
+    bool is_offloaded(int32_t block_id) const;
+    bool is_prefetched(int32_t block_id) const;
+    MFlashKVStats get_stats() const;
+
+private:
+    struct OffloadSlot {
+        uint64_t file_offset = 0;
+        size_t raw_floats = 0;
+        size_t aligned_bytes = 0;
+        size_t tokens_occupied = 0;
+        bool compact_mode = false;
+        std::vector<uint8_t> mem_fallback; // Used when backing_file_path is empty
+    };
+
+    MFlashKVConfig cfg_;
+    MFlashKVStats stats_;
+    uint64_t next_file_offset_ = 0;
+    std::unordered_map<int32_t, OffloadSlot> slots_;
+    std::unordered_map<int32_t, std::vector<float>> prefetch_cache_;
+    mutable std::mutex mutex_;
+
+#if defined(NEXUS_PLATFORM_WINDOWS)
+    void* win_handle_ = nullptr;
+#else
+    int posix_fd_ = -1;
+#endif
+
+    bool write_aligned_slot(OffloadSlot& slot, const uint8_t* aligned_buf, size_t aligned_bytes);
+    bool read_aligned_slot(const OffloadSlot& slot, uint8_t* out_aligned_buf, size_t aligned_bytes) const;
+};
+
 } // namespace nexus

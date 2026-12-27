@@ -149,6 +149,118 @@ NEXUS_API void nexus_fused_gemv_fp8(const uint8_t* W_fp8,
                                    size_t cols, 
                                    float scale);
 
+// ============================================================================
+// Multi-GPU / Multi-Device Tensor Parallelism (Megatron-LM Col/Row + GQA)
+// ============================================================================
+typedef struct {
+    uint32_t tp_size;
+    uint32_t enabled;
+    char collective_backend[64];
+    uint32_t hardware_collective_available;
+    size_t total_model_weight_bytes;
+    size_t per_rank_weight_bytes;
+    size_t per_rank_kv_bytes;
+    double weight_memory_reduction_ratio;
+    uint64_t total_allreduce_calls;
+    uint64_t total_allreduce_bytes;
+    uint64_t total_allgather_calls;
+    uint64_t total_allgather_bytes;
+    double last_step_comm_us;
+    double last_step_compute_us;
+} NexusTPStats;
+
+NEXUS_API int32_t nexus_enable_tensor_parallel(NexusEngineHandle engine,
+                                               uint32_t tp_size,
+                                               const char* collective_backend);
+NEXUS_API void nexus_get_tp_stats(NexusEngineHandle engine, NexusTPStats* out_stats);
+NEXUS_API int32_t nexus_verify_tensor_parallel(uint32_t tp_size);
+
+// ============================================================================
+// Post-Training Evaluation & Serving Latency Telemetry APIs
+// ============================================================================
+typedef struct {
+    double total_nll;
+    double mean_nll;
+    double perplexity;
+    uint64_t top1_matches;
+    uint64_t top5_matches;
+    uint64_t num_scored_tokens;
+    double eval_ms;
+    double prefill_tps;
+} NexusEvalStats;
+
+typedef struct {
+    double ttft_ms;
+    double mean_tpot_ms;
+    double prefill_tps;
+    double decode_tps;
+    double total_ms;
+    uint32_t generated_count;
+} NexusGenTiming;
+
+NEXUS_API uint32_t nexus_get_vocab_size(NexusEngineHandle engine);
+NEXUS_API int32_t nexus_get_last_logits(NexusEngineHandle engine,
+                                        float* out_logits,
+                                        size_t max_logits);
+NEXUS_API int32_t nexus_eval_sequence_nll(NexusEngineHandle engine,
+                                          const int32_t* tokens,
+                                          size_t num_tokens,
+                                          NexusEvalStats* out_stats,
+                                          float* out_last_logits,
+                                          size_t max_logits);
+NEXUS_API int32_t nexus_generate_tokens(NexusEngineHandle engine,
+                                        const int32_t* prompt_tokens,
+                                        size_t prompt_len,
+                                        size_t max_new_tokens,
+                                        float temperature,
+                                        int32_t eos_token_id,
+                                        int32_t* out_tokens,
+                                        NexusGenTiming* out_timing);
+
+// Hybrid CUDA-PTX / CPU MoE runtime telemetry & state reset (Qwen3.5/3.6 MoE)
+typedef struct {
+    uint32_t active;
+    uint32_t cuda_active;
+    char backend_name[64];
+    uint32_t num_layers;
+    uint32_t gpu_moe_layers;
+    uint32_t cpu_overflow_moe_layers;
+    size_t vram_weights_bytes;
+    size_t vram_state_bytes;
+    size_t vram_total_bytes;
+    size_t vram_free_after_load_bytes;
+    double load_time_ms;
+    double last_ttft_ms;
+    double last_mean_tpot_ms;
+    double last_decode_tps;
+    uint32_t streamed_nonexp_layers;
+    uint32_t hot_expert_cache_slots;
+    size_t model_total_bytes;
+    double vram_reduction_pct;
+} NexusHybridStats;
+
+NEXUS_API void nexus_reset_state(NexusEngineHandle engine);
+NEXUS_API void nexus_get_hybrid_stats(NexusEngineHandle engine, NexusHybridStats* out_stats);
+NEXUS_API int32_t nexus_load_model_with_options(NexusEngineHandle engine,
+                                                const char* filepath,
+                                                size_t max_ctx,
+                                                size_t vram_reserve_mb,
+                                                uint32_t force_cpu);
+NEXUS_API int32_t nexus_load_model_managed(NexusEngineHandle engine,
+                                           const char* filepath,
+                                           size_t max_ctx,
+                                           size_t vram_reserve_mb,
+                                           size_t vram_budget_mb,
+                                           uint32_t force_cpu);
+
+// Multi-GPU CUDA topology queries
+NEXUS_API int32_t nexus_get_cuda_device_count(void);
+NEXUS_API int32_t nexus_can_devices_access_peer(int32_t dev_a, int32_t dev_b);
+
+// Research Optimization Suite runtime wiring
+NEXUS_API void nexus_configure_research_suite(NexusEngineHandle engine, uint32_t enable_all);
+NEXUS_API uint32_t nexus_get_active_research_paper_count(NexusEngineHandle engine);
+
 #ifdef __cplusplus
 }
 #endif

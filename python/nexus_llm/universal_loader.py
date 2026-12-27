@@ -44,7 +44,16 @@ class UniversalModelLoader:
         ext = p.suffix.lower()
         if ext == ".safetensors":
             self.detected_format = "safetensors"
+            cfg_path = p.parent / "config.json"
+            if cfg_path.exists():
+                self._load_hf_config(str(cfg_path))
             return self._load_safetensors(str(p))
+        elif model_path.endswith(".index.json"):
+            self.detected_format = "safetensors_sharded"
+            cfg_path = p.parent / "config.json"
+            if cfg_path.exists():
+                self._load_hf_config(str(cfg_path))
+            return self._load_safetensors_index(str(p))
         elif ext == ".gguf":
             self.detected_format = "gguf"
             return self._load_gguf(str(p))
@@ -55,12 +64,21 @@ class UniversalModelLoader:
             self.detected_format = "onnx"
             return self._load_onnx(str(p))
         elif p.is_dir():
-            # Check directory for model files
-            st_files = list(p.glob("*.safetensors"))
-            if st_files:
+            cfg_path = p / "config.json"
+            if cfg_path.exists():
+                self._load_hf_config(str(cfg_path))
+            idx_path = p / "model.safetensors.index.json"
+            if idx_path.exists():
                 self.detected_format = "safetensors_sharded"
-                return self._load_safetensors(str(st_files[0]))
-            gguf_files = list(p.glob("*.gguf"))
+                return self._load_safetensors_index(str(idx_path))
+            st_files = sorted(p.glob("*.safetensors"))
+            if st_files:
+                self.detected_format = "safetensors_sharded" if len(st_files) > 1 else "safetensors"
+                ok = True
+                for idx_i, stf in enumerate(st_files):
+                    ok = self._load_safetensors(str(stf), append=(idx_i > 0)) and ok
+                return ok
+            gguf_files = sorted(p.glob("*.gguf"))
             if gguf_files:
                 self.detected_format = "gguf"
                 return self._load_gguf(str(gguf_files[0]))
@@ -68,7 +86,82 @@ class UniversalModelLoader:
         self.detected_format = "raw_binary"
         return True
 
-    def _load_safetensors(self, filepath: str) -> bool:
+    def _load_hf_config(self, config_path: str) -> bool:
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+            if "model_type" in cfg:
+                self.metadata["architecture"] = cfg["model_type"]
+            elif isinstance(cfg.get("architectures"), list) and cfg["architectures"]:
+                self.metadata["architecture"] = cfg["architectures"][0]
+            arch_l = str(self.metadata["architecture"]).lower()
+            if "kimi" in arch_l or "moonshot" in arch_l:
+                self.metadata["architecture_family"] = "kimi"
+            elif "glm" in arch_l or "chatglm" in arch_l:
+                self.metadata["architecture_family"] = "glm"
+            elif "minimax" in arch_l:
+                self.metadata["architecture_family"] = "minimax"
+            elif "deepseek" in arch_l:
+                self.metadata["architecture_family"] = "deepseek"
+            elif "qwen" in arch_l:
+                self.metadata["architecture_family"] = "qwen"
+            elif "mixtral" in arch_l or "mistral" in arch_l:
+                self.metadata["architecture_family"] = "mistral"
+            else:
+                self.metadata["architecture_family"] = arch_l
+            for key in (
+                "vocab_size",
+                "hidden_size",
+                "intermediate_size",
+                "num_hidden_layers",
+                "num_attention_heads",
+                "num_key_value_heads",
+                "head_dim",
+                "max_position_embeddings",
+                "rms_norm_eps",
+                "rope_theta",
+                "num_experts_per_tok",
+                "kv_lora_rank",
+                "q_lora_rank",
+                "qk_nope_head_dim",
+                "qk_rope_head_dim",
+                "v_head_dim",
+                "n_shared_experts",
+                "partial_rotary_factor",
+            ):
+                if key in cfg and cfg[key] is not None:
+                    self.metadata[key] = cfg[key]
+            for exp_key in ("num_local_experts", "num_experts", "n_routed_experts"):
+                if exp_key in cfg and cfg[exp_key]:
+                    self.metadata["num_experts"] = cfg[exp_key]
+                    self.metadata["is_moe"] = cfg[exp_key] > 1
+                    break
+            if cfg.get("kv_lora_rank"):
+                self.metadata["is_mla"] = True
+            return True
+        except Exception:
+            return False
+
+    def _load_safetensors_index(self, index_path: str) -> bool:
+        idx_p = Path(index_path)
+        with open(idx_p, "r", encoding="utf-8") as f:
+            idx_data = json.load(f)
+        weight_map = idx_data.get("weight_map", {})
+        seen = []
+        for shard_name in weight_map.values():
+            if shard_name not in seen:
+                seen.append(shard_name)
+        if not seen:
+            return False
+        ok = True
+        for i, shard_name in enumerate(seen):
+            shard_path = idx_p.parent / shard_name
+            ok = self._load_safetensors(str(shard_path), append=(i > 0)) and ok
+        return ok
+
+    def _load_safetensors(self, filepath: str, append: bool = False) -> bool:
+        if not append:
+            self.tensors.clear()
         with open(filepath, "rb") as f:
             header_bytes = f.read(8)
             if len(header_bytes) < 8:
@@ -160,7 +253,7 @@ class UniversalModelLoader:
                 0: "FP32", 1: "FP16", 2: "Q4_0", 3: "Q4_1",
                 6: "Q5_0", 7: "Q5_1", 8: "Q8_0", 9: "Q8_1",
                 10: "Q2_K", 11: "Q3_K", 12: "Q4_K", 13: "Q5_K", 14: "Q6_K",
-                24: "BF16", 28: "BF16", 29: "BF16"
+                24: "BF16", 25: "BF16", 28: "BF16", 29: "BF16", 30: "BF16"
             }
 
             for _ in range(tensor_count):

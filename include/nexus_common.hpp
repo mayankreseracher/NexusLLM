@@ -18,6 +18,9 @@
 #include <sstream>
 #include <thread>
 #include <limits>
+#if defined(__APPLE__) && defined(__MACH__)
+    #include <sys/sysctl.h>
+#endif
 
 // ============================================================================
 // OS & Platform Identification
@@ -69,6 +72,14 @@
             #include <immintrin.h>
         #endif
     #endif
+#elif defined(__riscv) && (__riscv_xlen == 64)
+    #define NEXUS_ARCH_RISCV64 1
+#elif defined(__powerpc64__) || defined(__ppc64__)
+    #define NEXUS_ARCH_PPC64 1
+#elif defined(__loongarch64)
+    #define NEXUS_ARCH_LOONGARCH64 1
+#else
+    #define NEXUS_ARCH_GENERIC 1
 #endif
 
 // Cache line and SIMD alignment
@@ -116,7 +127,11 @@ enum class HardwareVectorISA : uint32_t {
     ISA_SCALAR_FALLBACK = 0,
     ISA_ARM_NEON = 1,
     ISA_AVX2_FMA = 2,
-    ISA_AVX512 = 3
+    ISA_AVX512 = 3,
+    ISA_ARM_SVE = 4,
+    ISA_RISCV_RVV = 5,
+    ISA_PPC_VSX = 6,
+    ISA_LOONGARCH_LASX = 7
 };
 
 struct PlatformHardwareProfile {
@@ -126,14 +141,101 @@ struct PlatformHardwareProfile {
     HardwareVectorISA vector_isa = HardwareVectorISA::ISA_SCALAR_FALLBACK;
     std::string vector_isa_name = "Scalar";
     
-    bool is_unified_memory = false;          // True on Apple Silicon (M1-M4) & APUs
+    bool is_unified_memory = false;          // True on Apple Silicon (M1-M5 Ultra) & APUs
     bool has_transparent_hugepages = false;  // Linux THP (2MB/1GB pages)
     bool has_posix_madvise = false;          // madvise support (WILLNEED, DONTNEED, HUGEPAGE)
     bool has_memory_pinning = false;         // mlock / VirtualLock
     uint32_t numa_nodes_count = 1;
     uint32_t hardware_concurrency = 1;
+    size_t cgroup_memory_limit_bytes = 0;     // Linux container cgroup v1/v2 limit (0 = unlimited)
     double theoretical_bandwidth_gbps = 0.0;
+    std::string apple_chip_generation;       // e.g., "M5 Ultra", "M4 Max", etc.
+    bool has_gpu_neural_accelerators = false;// Apple M5+ GPU Neural Accelerators / Tensor Cores
     std::string performance_tier_description;
+
+    // Parse /sys/kernel/mm/transparent_hugepage/enabled content:
+    // returns true unless "[never]" is the active mode or content is empty.
+    static bool parse_linux_thp_enabled(const std::string& content) {
+        if (content.empty()) return false;
+        if (content.find("[never]") != std::string::npos) return false;
+        return (content.find("[always]") != std::string::npos ||
+                content.find("[madvise]") != std::string::npos ||
+                content.find("always") != std::string::npos);
+    }
+
+    // Parse /sys/devices/system/node/online (e.g. "0", "0-1", "0-3,8-9") into node count.
+    static uint32_t parse_linux_numa_nodes(const std::string& online_spec) {
+        if (online_spec.empty()) return 1;
+        uint32_t count = 0;
+        std::stringstream ss(online_spec);
+        std::string token;
+        while (std::getline(ss, token, ',')) {
+            size_t dash = token.find('-');
+            try {
+                if (dash != std::string::npos) {
+                    int a = std::stoi(token.substr(0, dash));
+                    int b = std::stoi(token.substr(dash + 1));
+                    if (b >= a) count += static_cast<uint32_t>(b - a + 1);
+                } else {
+                    (void)std::stoi(token);
+                    count += 1;
+                }
+            } catch (...) {}
+        }
+        return count > 0 ? count : 1;
+    }
+
+    // Parse Linux /proc/cpuinfo flags/isa line to refine vector ISA (AVX-512, SVE, RVV).
+    static HardwareVectorISA parse_linux_cpuinfo_isa(const std::string& cpuinfo_text, HardwareVectorISA base_isa) {
+        if (cpuinfo_text.find("avx512f") != std::string::npos) return HardwareVectorISA::ISA_AVX512;
+        if (cpuinfo_text.find("sve") != std::string::npos && base_isa == HardwareVectorISA::ISA_ARM_NEON) {
+            return HardwareVectorISA::ISA_ARM_SVE;
+        }
+        if (cpuinfo_text.find("rv64") != std::string::npos && cpuinfo_text.find("_v") != std::string::npos) {
+            return HardwareVectorISA::ISA_RISCV_RVV;
+        }
+        return base_isa;
+    }
+
+    // Classify Apple Silicon UMA peak bandwidth (GB/s) from chip brand string (M1 through M5 Ultra).
+    static double classify_apple_silicon_bandwidth_gbps(const std::string& chip_name, bool* out_neural_accel = nullptr) {
+        if (out_neural_accel) *out_neural_accel = false;
+        auto has = [&](const char* sub) {
+            return chip_name.find(sub) != std::string::npos;
+        };
+        if (has("M5")) {
+            if (out_neural_accel) *out_neural_accel = true; // M5 Fusion Architecture + GPU Neural Accelerators
+            if (has("Ultra")) return 1200.0;
+            if (has("Max"))   return 614.0;
+            if (has("Pro"))   return 307.0;
+            return 153.6;
+        }
+        if (has("M4")) {
+            if (has("Ultra")) return 820.0;
+            if (has("Max"))   return 546.0;
+            if (has("Pro"))   return 273.0;
+            return 120.0;
+        }
+        if (has("M3")) {
+            if (has("Ultra")) return 800.0;
+            if (has("Max"))   return 400.0;
+            if (has("Pro"))   return 150.0;
+            return 100.0;
+        }
+        if (has("M2")) {
+            if (has("Ultra")) return 800.0;
+            if (has("Max"))   return 400.0;
+            if (has("Pro"))   return 200.0;
+            return 100.0;
+        }
+        if (has("M1")) {
+            if (has("Ultra")) return 800.0;
+            if (has("Max"))   return 400.0;
+            if (has("Pro"))   return 200.0;
+            return 68.25;
+        }
+        return 410.0;
+    }
 
     static PlatformHardwareProfile detect() {
         PlatformHardwareProfile profile;
@@ -157,11 +259,18 @@ struct PlatformHardwareProfile {
 
 #if defined(NEXUS_ARCH_AARCH64)
         profile.is_unified_memory = true; // Apple Silicon Unified Memory Architecture
-        profile.cpu_arch = "ARM64 (Apple Silicon M-Series)";
+        profile.cpu_arch = "ARM64 (Apple Silicon M1-M5 Ultra)";
         profile.vector_isa = HardwareVectorISA::ISA_ARM_NEON;
-        profile.vector_isa_name = "ARM NEON 128-bit + Apple AMX";
-        profile.theoretical_bandwidth_gbps = 410.0; // Base: 100-150 GB/s, Max: 410 GB/s, Ultra: 820 GB/s
-        profile.performance_tier_description = "Apple Silicon Zero-Copy UMA Tier (Shared DRAM bus, 0 PCIe latency)";
+        profile.vector_isa_name = "ARM NEON 128-bit + Apple AMX / M5 Neural Accelerators";
+        std::string chip_brand = "Apple Silicon";
+        char brand_buf[256] = {0};
+        size_t brand_len = sizeof(brand_buf);
+        if (sysctlbyname("machdep.cpu.brand_string", brand_buf, &brand_len, nullptr, 0) == 0 && brand_buf[0] != '\0') {
+            chip_brand = brand_buf;
+        }
+        profile.apple_chip_generation = chip_brand;
+        profile.theoretical_bandwidth_gbps = classify_apple_silicon_bandwidth_gbps(chip_brand, &profile.has_gpu_neural_accelerators);
+        profile.performance_tier_description = "Apple Silicon Zero-Copy UMA Tier (" + chip_brand + ", 0 PCIe latency)";
 #else
         profile.is_unified_memory = false;
         profile.cpu_arch = "x86_64 (Intel Mac)";
@@ -207,15 +316,44 @@ struct PlatformHardwareProfile {
             }
         }
 
-        // Check Transparent Huge Pages (THP) support
+        // Check Transparent Huge Pages (THP) support (guard against "[never]")
         std::ifstream thp_file("/sys/kernel/mm/transparent_hugepage/enabled");
         if (thp_file.is_open()) {
-            profile.has_transparent_hugepages = true;
+            std::string thp_line;
+            std::getline(thp_file, thp_line);
+            profile.has_transparent_hugepages = parse_linux_thp_enabled(thp_line);
+        }
+
+        // Detect NUMA node count from sysfs
+        std::ifstream numa_file("/sys/devices/system/node/online");
+        if (numa_file.is_open()) {
+            std::string numa_line;
+            std::getline(numa_file, numa_line);
+            profile.numa_nodes_count = parse_linux_numa_nodes(numa_line);
+        }
+
+        // Detect Linux container cgroup v2/v1 memory limit
+        {
+            std::ifstream cg2("/sys/fs/cgroup/memory.max");
+            std::string val;
+            if (cg2.is_open() && std::getline(cg2, val) && val != "max") {
+                try { profile.cgroup_memory_limit_bytes = std::stoull(val); } catch (...) {}
+            } else {
+                std::ifstream cg1("/sys/fs/cgroup/memory/memory.limit_in_bytes");
+                if (cg1.is_open() && std::getline(cg1, val)) {
+                    try {
+                        unsigned long long lim = std::stoull(val);
+                        if (lim < (1ULL << 60)) profile.cgroup_memory_limit_bytes = lim;
+                    } catch (...) {}
+                }
+            }
         }
 
         profile.is_unified_memory = false;
-        profile.theoretical_bandwidth_gbps = 85.0; // Server/Desktop high-speed DDR5 or PCIe Gen5
-        profile.performance_tier_description = "Linux Transparent Huge Pages (THP 2MB) + madvise(WILLNEED) Tier";
+        profile.theoretical_bandwidth_gbps = (profile.numa_nodes_count > 1) ? 170.0 : 85.0; // Multi-socket DDR5 / PCIe Gen5
+        profile.performance_tier_description = profile.has_transparent_hugepages
+            ? "Linux Transparent Huge Pages (THP 2MB) + madvise(WILLNEED) Tier"
+            : "Linux Standard 4KB Page + madvise(WILLNEED) Tier (THP disabled)";
 #else
         profile.os = OperatingSystem::OS_OTHER_POSIX;
         profile.os_name = "Generic POSIX";
@@ -233,10 +371,39 @@ struct PlatformHardwareProfile {
         profile.cpu_arch = "x86_64";
         profile.vector_isa = HardwareVectorISA::ISA_AVX2_FMA;
         profile.vector_isa_name = "AVX2 + FMA";
+#elif defined(NEXUS_ARCH_RISCV64)
+        profile.cpu_arch = "RISC-V 64 (riscv64)";
+        profile.vector_isa = HardwareVectorISA::ISA_RISCV_RVV;
+        profile.vector_isa_name = "RISC-V Vector (RVV)";
+#elif defined(NEXUS_ARCH_PPC64)
+        profile.cpu_arch = "PowerPC64 LE (ppc64le)";
+        profile.vector_isa = HardwareVectorISA::ISA_PPC_VSX;
+        profile.vector_isa_name = "POWER VSX";
+#elif defined(NEXUS_ARCH_LOONGARCH64)
+        profile.cpu_arch = "LoongArch64 (loongarch64)";
+        profile.vector_isa = HardwareVectorISA::ISA_LOONGARCH_LASX;
+        profile.vector_isa_name = "LoongArch LASX";
 #elif !defined(NEXUS_ARCH_AARCH64) && !defined(NEXUS_ARCH_X86_64)
         profile.cpu_arch = "Unknown ISA";
         profile.vector_isa = HardwareVectorISA::ISA_SCALAR_FALLBACK;
         profile.vector_isa_name = "Scalar Fallback";
+#endif
+#if defined(NEXUS_PLATFORM_LINUX)
+        {
+            std::ifstream cpuinfo("/proc/cpuinfo");
+            if (cpuinfo.is_open()) {
+                std::string all_cpuinfo((std::istreambuf_iterator<char>(cpuinfo)), std::istreambuf_iterator<char>());
+                auto refined = parse_linux_cpuinfo_isa(all_cpuinfo, profile.vector_isa);
+                if (refined != profile.vector_isa) {
+                    profile.vector_isa = refined;
+                    if (refined == HardwareVectorISA::ISA_AVX512) profile.vector_isa_name = "AVX-512F + FMA";
+                    else if (refined == HardwareVectorISA::ISA_ARM_SVE) profile.vector_isa_name = "ARM SVE + NEON";
+                }
+                if (all_cpuinfo.find("GH200") != std::string::npos || all_cpuinfo.find("Grace") != std::string::npos) {
+                    profile.is_unified_memory = true; // NVLink-C2C coherent memory
+                }
+            }
+        }
 #endif
         return profile;
     }
@@ -327,7 +494,20 @@ struct TensorShape {
             }
             return blocks * 17;
         }
-        size_t bits = num_elements() * get_element_size_bits(dt);
+        size_t elements = num_elements();
+        if (dt == DataType::GGUF_Q4_0 && elements > 0 && (elements % 32) == 0) {
+            return (elements / 32) * 18;
+        }
+        if (dt == DataType::GGUF_Q8_0 && elements > 0 && (elements % 32) == 0) {
+            return (elements / 32) * 34;
+        }
+        if (dt == DataType::GGUF_Q5_K && elements > 0 && (elements % 256) == 0) {
+            return (elements / 256) * 176;
+        }
+        if (dt == DataType::GGUF_Q6_K && elements > 0 && (elements % 256) == 0) {
+            return (elements / 256) * 210;
+        }
+        size_t bits = elements * get_element_size_bits(dt);
         return (bits + 7) / 8;
     }
 };

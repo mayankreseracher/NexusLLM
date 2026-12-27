@@ -68,6 +68,9 @@ public:
         float temperature = 0.0f
     );
 
+    const std::vector<float>& get_act_logits() const { return act_logits_; }
+    size_t get_vocab_size() const { return vocab_size_; }
+
 private:
     std::shared_ptr<MemoryTierManager> tier_mgr_;
     std::shared_ptr<PagedKVCacheManager> kv_mgr_;

@@ -19,6 +19,7 @@ enum class ComputeDeviceType : uint32_t {
 
 struct DeviceCapabilities {
     ComputeDeviceType type = ComputeDeviceType::DEVICE_CPU;
+    int device_index = 0;
     std::string device_name = "Host CPU (SIMD)";
     std::string vendor = "Generic";
     std::string architecture = "x86_64";
@@ -101,6 +102,11 @@ public:
 
     // Instantiate backend for specified device type
     std::shared_ptr<INexusComputeBackend> create_backend(ComputeDeviceType type);
+
+    // Multi-GPU CUDA device enumeration, P2P check, and per-device backend instantiation
+    int get_cuda_device_count();
+    bool can_devices_access_peer(int dev_a, int dev_b);
+    std::shared_ptr<INexusComputeBackend> create_cuda_backend(int device_index);
 
     // Auto-detect optimal backend (CUDA -> Apple Silicon Metal -> AMD ROCm -> Intel Arc SYCL -> CPU)
     std::shared_ptr<INexusComputeBackend> create_default_backend();

@@ -18,6 +18,7 @@ setup(
         "console_scripts": [
             "nexus-server=nexus_llm.server:main",
             "nexus-bench=nexus_llm.benchmark:main",
+            "nexus-kaggle=nexus_llm.kaggle_infer:main",
         ]
     },
 )

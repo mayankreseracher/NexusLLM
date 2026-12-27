@@ -445,6 +445,38 @@ void QuantizationKernel::fused_gemv_fp16(const uint16_t* W_fp16,
     }
 }
 
+void QuantizationKernel::fused_gemv_bf16(const uint16_t* W_bf16,
+                                         const float* x,
+                                         float* y,
+                                         size_t rows,
+                                         size_t cols) {
+    if (!W_bf16 || !x || !y) return;
+    for (size_t r = 0; r < rows; ++r) {
+        const uint16_t* row = W_bf16 + (r * cols);
+        float sum = 0.0f;
+        size_t c = 0;
+
+#if defined(NEXUS_HAVE_AVX2)
+        __m256 v_acc = _mm256_setzero_ps();
+        for (; c + 8 <= cols; c += 8) {
+            __m128i v16 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row + c));
+            __m256i v32 = _mm256_slli_epi32(_mm256_cvtepu16_epi32(v16), 16);
+            __m256 vw = _mm256_castsi256_ps(v32);
+            __m256 vx = _mm256_loadu_ps(x + c);
+            v_acc = _mm256_fmadd_ps(vw, vx, v_acc);
+        }
+        alignas(32) float arr[8];
+        _mm256_store_ps(arr, v_acc);
+        sum = arr[0] + arr[1] + arr[2] + arr[3] + arr[4] + arr[5] + arr[6] + arr[7];
+#endif
+
+        for (; c < cols; ++c) {
+            sum += bf16_to_fp32(row[c]) * x[c];
+        }
+        y[r] = sum;
+    }
+}
+
 // -----------------------------------------------------------------------------
 // GGUF Q5_K & Q6_K Dequantization and Fused GEMV Implementation
 // Follows standard GGML k-quants specification (256 elements per super-block)
@@ -569,6 +601,59 @@ void QuantizationKernel::dequantize_row_mxfp4(const BlockMXFP4* x, float* y, siz
             out[j]                  = d * static_cast<float>(kvalues_mxfp4[v0]);
             out[j + QK_MXFP4 / 2]   = d * static_cast<float>(kvalues_mxfp4[v1]);
         }
+    }
+}
+
+void QuantizationKernel::fused_gemv_mxfp4(const BlockMXFP4* W_mxfp4,
+                                          const float* x,
+                                          float* y,
+                                          size_t rows,
+                                          size_t cols) {
+    if (!W_mxfp4 || !x || !y || cols % QK_MXFP4 != 0) return;
+    const size_t nb = cols / QK_MXFP4;
+    static const int8_t kvalues_mxfp4[16] = {
+        0,  1,  2,  3,  4,  6,  8,  12,
+        0, -1, -2, -3, -4, -6, -8, -12
+    };
+#if defined(NEXUS_HAVE_AVX2)
+    const __m128i lut = _mm_setr_epi8(0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12);
+    const __m128i mask0f = _mm_set1_epi8(0x0F);
+#endif
+    for (size_t r = 0; r < rows; ++r) {
+        const BlockMXFP4* row = W_mxfp4 + (r * nb);
+#if defined(NEXUS_HAVE_AVX2)
+        __m256 acc = _mm256_setzero_ps();
+        for (size_t b = 0; b < nb; ++b) {
+            const __m256 vsc = _mm256_set1_ps(e8m0_to_fp32_half(row[b].e));
+            const __m128i raw = _mm_loadu_si128(reinterpret_cast<const __m128i*>(row[b].qs));
+            const __m128i lo_i8 = _mm_shuffle_epi8(lut, _mm_and_si128(raw, mask0f));
+            const __m128i hi_i8 = _mm_shuffle_epi8(lut, _mm_and_si128(_mm_srli_epi16(raw, 4), mask0f));
+            const size_t off = b * QK_MXFP4;
+            __m256 d = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(lo_i8)), _mm256_loadu_ps(x + off));
+            d = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(lo_i8, 8))), _mm256_loadu_ps(x + off + 8), d);
+            d = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(hi_i8)), _mm256_loadu_ps(x + off + 16), d);
+            d = _mm256_fmadd_ps(_mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(hi_i8, 8))), _mm256_loadu_ps(x + off + 24), d);
+            acc = _mm256_fmadd_ps(vsc, d, acc);
+        }
+        alignas(32) float arr[8];
+        _mm256_store_ps(arr, acc);
+        y[r] = arr[0] + arr[1] + arr[2] + arr[3] + arr[4] + arr[5] + arr[6] + arr[7];
+#else
+        float total = 0.0f;
+        for (size_t b = 0; b < nb; ++b) {
+            const float d = e8m0_to_fp32_half(row[b].e);
+            const uint8_t* qs = row[b].qs;
+            const float* xp = x + b * QK_MXFP4;
+            float bsum = 0.0f;
+            for (size_t j = 0; j < QK_MXFP4 / 2; ++j) {
+                const uint8_t bv = qs[j];
+                bsum += static_cast<float>(kvalues_mxfp4[bv & 0x0F]) * xp[j]
+                      + static_cast<float>(kvalues_mxfp4[(bv >> 4) & 0x0F]) * xp[j + QK_MXFP4 / 2];
+            }
+            total += d * bsum;
+        }
+        y[r] = total;
+#endif
     }
 }
 

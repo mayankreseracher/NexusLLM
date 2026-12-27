@@ -239,8 +239,9 @@ private:
 // ============================================================================
 class CUDABackend : public INexusComputeBackend {
 public:
-    CUDABackend() {
+    explicit CUDABackend(int device_index = 0) : device_index_(device_index) {
         caps_.type = ComputeDeviceType::DEVICE_CUDA;
+        caps_.device_index = device_index;
         caps_.vendor = "NVIDIA Corporation";
         caps_.architecture = "CUDA Ampere / Ada / Blackwell";
         caps_.is_unified_memory = false;
@@ -311,6 +312,8 @@ private:
     DeviceCapabilities caps_;
     CPUBackend fallback_backend_;
     bool driver_available_ = false;
+    int device_index_ = 0;
+    int physical_device_count_ = 0;
 
     void probe_device() {
         NexusLibHandle hCuda = nullptr;
@@ -339,8 +342,10 @@ private:
             if (f_cuInit && f_cuInit(0) == 0 && f_cuDeviceGetCount && f_cuDeviceGet && f_cuDeviceGetName) {
                 int count = 0;
                 if (f_cuDeviceGetCount(&count) == 0 && count > 0) {
+                    physical_device_count_ = count;
+                    int target_idx = (device_index_ >= 0 && device_index_ < count) ? device_index_ : 0;
                     int dev = 0;
-                    if (f_cuDeviceGet(&dev, 0) == 0) {
+                    if (f_cuDeviceGet(&dev, target_idx) == 0) {
                         char name_buf[256] = {0};
                         if (f_cuDeviceGetName(name_buf, sizeof(name_buf) - 1, dev) == 0) {
                             gpu_name = name_buf;
@@ -353,15 +358,15 @@ private:
             }
 
             driver_available_ = true;
-            caps_.device_name = "NVIDIA CUDA Accelerator (Detected: " + gpu_name + ")";
+            caps_.device_name = "NVIDIA CUDA Accelerator [GPU " + std::to_string(device_index_) + "] (Detected: " + gpu_name + ")";
             caps_.total_vram_bytes = total_mem;
             caps_.driver_version = "NVIDIA CUDA Driver 12.x";
-            caps_.description = "NVIDIA GPU with CUDA Stream Async DMA and Tensor Core GEMV";
+            caps_.description = "NVIDIA GPU with Multi-GPU CUDA Stream Async DMA, P2P NVLink/PCIe, and Tensor Core GEMV";
             NEXUS_FREE_LIB(hCuda);
         } else {
             // Software Emulation Bridge fallback
             driver_available_ = true;
-            caps_.device_name = "NVIDIA CUDA (Software Emulation Bridge Active)";
+            caps_.device_name = "NVIDIA CUDA [GPU " + std::to_string(device_index_) + "] (Software Emulation Bridge Active)";
             caps_.driver_version = "CUDA Driver API v12.6 Emulation";
             caps_.description = "CUDA stream async DMA and tensor core GEMV software emulation bridge";
         }
@@ -376,13 +381,13 @@ public:
     AppleSiliconMetalBackend() {
         caps_.type = ComputeDeviceType::DEVICE_APPLE_SILICON_METAL;
         caps_.vendor = "Apple Inc. (via CuMetal)";
-        caps_.architecture = "Apple Silicon (M1-M4) / CuMetal JIT";
+        caps_.architecture = "Apple Silicon (M1-M5 Ultra) / CuMetal JIT";
         caps_.is_unified_memory = true; // True zero-copy UMA
         caps_.supports_fp16 = true;
         caps_.supports_int4 = true;
         caps_.supports_async_dma = true;
-        caps_.driver_version = "CuMetal v1.2 / MSL 3.1 Transpiler";
-        caps_.api_version = "Metal Shading Language + CuMetal (Lulzx/cuda-metal)";
+        caps_.driver_version = "CuMetal v1.3 / MSL 3.2+ (Metal 3/4 Neural Accelerators)";
+        caps_.api_version = "Metal Shading Language 3.2+ & CuMetal (Lulzx/cuda-metal)";
         probe_device();
     }
 
@@ -452,22 +457,21 @@ private:
 
     void probe_device() {
 #if defined(NEXUS_PLATFORM_MACOS) && defined(NEXUS_ARCH_AARCH64)
+        auto profile = PlatformHardwareProfile::detect();
+        caps_.device_name = "Apple Silicon GPU (" + profile.apple_chip_generation + ", Metal 3.2+ / CuMetal UMA)";
+        caps_.vendor = "Apple Inc.";
+        caps_.description = "Unified Memory Architecture (" + std::to_string((int)profile.theoretical_bandwidth_gbps) +
+                            " GB/s) with Metal Compute Shaders, Neural Accelerators, and CuMetal runtime";
         NexusLibHandle hMetal = NEXUS_LOAD_LIB("/System/Library/Frameworks/Metal.framework/Metal");
         if (hMetal) {
-            caps_.device_name = "Apple Silicon GPU (Metal 3 + CuMetal UMA)";
-            caps_.vendor = "Apple Inc.";
-            caps_.description = "Unified Memory Architecture with Metal Compute Shaders and CuMetal (Lulzx/cuda-metal) runtime";
             NEXUS_FREE_LIB(hMetal);
-        } else {
-            caps_.device_name = "Apple Silicon GPU (Metal 3 Native)";
-            caps_.vendor = "Apple Inc.";
         }
 #else
         // CuMetal (Lulzx/cuda-metal) cross-platform translation bridge
         caps_.device_name = "Apple Silicon Metal (CuMetal Cross-Platform Bridge Active)";
         caps_.vendor = "Apple Inc. (via CuMetal)";
-        caps_.driver_version = "CuMetal v1.2 / MSL 3.1 Transpiler";
-        caps_.description = "Apple Silicon Metal compute with CuMetal (Lulzx/cuda-metal) CUDA-to-MSL JIT translation & UMA zero-copy runtime";
+        caps_.driver_version = "CuMetal v1.3 / MSL 3.2+ Transpiler";
+        caps_.description = "Apple Silicon Metal compute (M1-M5 Ultra) with CuMetal (Lulzx/cuda-metal) CUDA-to-MSL JIT translation & UMA zero-copy runtime";
 #endif
         driver_available_ = true;
     }
@@ -782,8 +786,16 @@ std::vector<DeviceCapabilities> BackendRegistry::get_available_devices() {
     CPUBackend cpu;
     list.push_back(cpu.get_capabilities());
 
-    CUDABackend cuda;
-    list.push_back(cuda.get_capabilities());
+    int cuda_cnt = get_cuda_device_count();
+    if (cuda_cnt > 0) {
+        for (int i = 0; i < cuda_cnt; ++i) {
+            CUDABackend cuda(i);
+            list.push_back(cuda.get_capabilities());
+        }
+    } else {
+        CUDABackend cuda(0);
+        list.push_back(cuda.get_capabilities());
+    }
 
     AppleSiliconMetalBackend metal;
     list.push_back(metal.get_capabilities());
@@ -798,6 +810,58 @@ std::vector<DeviceCapabilities> BackendRegistry::get_available_devices() {
     list.push_back(ocl.get_capabilities());
 
     return list;
+}
+
+int BackendRegistry::get_cuda_device_count() {
+    NexusLibHandle hCuda = nullptr;
+#if defined(NEXUS_PLATFORM_WINDOWS)
+    hCuda = NEXUS_LOAD_LIB("nvcuda.dll");
+#else
+    hCuda = NEXUS_LOAD_LIB("libcuda.so.1");
+    if (!hCuda) hCuda = NEXUS_LOAD_LIB("libcuda.so");
+#endif
+    if (!hCuda) return 0;
+    typedef int (*pfn_cuInit)(unsigned int);
+    typedef int (*pfn_cuDeviceGetCount)(int*);
+    auto f_cuInit = (pfn_cuInit)NEXUS_GET_SYM(hCuda, "cuInit");
+    auto f_cuDeviceGetCount = (pfn_cuDeviceGetCount)NEXUS_GET_SYM(hCuda, "cuDeviceGetCount");
+    int count = 0;
+    if (f_cuInit && f_cuInit(0) == 0 && f_cuDeviceGetCount) {
+        if (f_cuDeviceGetCount(&count) != 0) count = 0;
+    }
+    NEXUS_FREE_LIB(hCuda);
+    return count > 0 ? count : 0;
+}
+
+bool BackendRegistry::can_devices_access_peer(int dev_a, int dev_b) {
+    if (dev_a == dev_b) return true;
+    NexusLibHandle hCuda = nullptr;
+#if defined(NEXUS_PLATFORM_WINDOWS)
+    hCuda = NEXUS_LOAD_LIB("nvcuda.dll");
+#else
+    hCuda = NEXUS_LOAD_LIB("libcuda.so.1");
+    if (!hCuda) hCuda = NEXUS_LOAD_LIB("libcuda.so");
+#endif
+    if (!hCuda) return false;
+    typedef int (*pfn_cuInit)(unsigned int);
+    typedef int (*pfn_cuDeviceGet)(int*, int);
+    typedef int (*pfn_cuDeviceCanAccessPeer)(int*, int, int);
+    auto f_cuInit = (pfn_cuInit)NEXUS_GET_SYM(hCuda, "cuInit");
+    auto f_cuDeviceGet = (pfn_cuDeviceGet)NEXUS_GET_SYM(hCuda, "cuDeviceGet");
+    auto f_cuDeviceCanAccessPeer = (pfn_cuDeviceCanAccessPeer)NEXUS_GET_SYM(hCuda, "cuDeviceCanAccessPeer");
+    int can_access = 0;
+    if (f_cuInit && f_cuInit(0) == 0 && f_cuDeviceGet && f_cuDeviceCanAccessPeer) {
+        int da = 0, db = 0;
+        if (f_cuDeviceGet(&da, dev_a) == 0 && f_cuDeviceGet(&db, dev_b) == 0) {
+            f_cuDeviceCanAccessPeer(&can_access, da, db);
+        }
+    }
+    NEXUS_FREE_LIB(hCuda);
+    return can_access != 0;
+}
+
+std::shared_ptr<INexusComputeBackend> BackendRegistry::create_cuda_backend(int device_index) {
+    return std::make_shared<CUDABackend>(device_index);
 }
 
 std::shared_ptr<INexusComputeBackend> BackendRegistry::create_backend(ComputeDeviceType type) {

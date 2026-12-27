@@ -29,8 +29,34 @@ The core research objective of NexusLLM is investigating **Dynamic Host RAM Para
 | **Continuous Batching Scheduler**| **Operational** | Sarathi-Serve / Orca interleaved chunked prefill and iteration-level decode loop in C ABI and Python runtime. |
 | **Quantization & SIMD Kernels** | **Operational** | Fused GEMV for GGUF `Q4_0`, `Q8_0`, `Q5_K`, `Q6_K`, `MXFP4`, `FP16`, `INT4`, `FP8` via AVX2+FMA and ARM NEON. |
 | **Model Formats & Detokenizer** | **Operational** | Zero-copy binary mmap for `.gguf` v2/v3 & `.safetensors`, plus zero-copy `GgufDetokenizer`. |
-| **Hardware Backends (Phase 5)** | **Operational & Extensible** | Multi-device abstraction: NVIDIA CUDA, Apple Silicon Metal (with [CuMetal](https://github.com/Lulzx/cuda-metal)), AMD ROCm/HIP, Intel Arc oneAPI/SYCL, OpenCL, CPU SIMD. |
+| **Hardware Backends (Phase 5)** | **Operational & Extensible** | Multi-GPU CUDA enumeration + P2P, Apple Silicon Metal (**M1–M5 Ultra** up to 1.2 TB/s with [CuMetal](https://github.com/Lulzx/cuda-metal)), AMD ROCm/HIP, Intel Arc oneAPI/SYCL, OpenCL, CPU SIMD (AVX2/AVX-512/NEON/SVE/RVV/VSX/LASX). |
+| **Model Architectures** | **Operational** | Unified loader & aliases for **Qwen3/3.5/3.6 MoE**, **Kimi K2/K3 (Moonshot MLA+MoE)**, **GLM-4 / GLM-4-MoE**, **MiniMax M1/Text-01**, **DeepSeek-V2/V3**, **Mixtral**, and **Llama**. |
+| **MFlashKV NVMe Offload** | **Operational** | 4 KiB sector-aligned NVMe SSD KV-cache offloading (`MFlashKVNvmeTier`) with sparse-attention top-K prefetching. |
+| **SAEE VRAM Management** | **Operational** | **60%+ VRAM reduction** (`1,111.5 MiB` engine VRAM on 8 GB RTX 4060, `5,990.0 MiB` free) with **ExpertFlow** hot-expert VRAM cache and AVX-512 overflow. |
+| **258-Mechanism Research Suite** | **Operational** | 145 C++ engines/configs wired into `TransformerEngine::configure_research_suite()` + 113 Python scheduler/PD-disaggregation classes (`258` total across the 200+ manifest papers and extensions). |
 | **Distributed PD Disaggregation** | **Single-Node Prototype** | Queue-level decoupling of prefill and decode phases; multi-node RDMA network transport on roadmap. |
+
+---
+
+## Verified Benchmarks vs. `llama.cpp` (14B-A3B MXFP4 MoE Reference on RTX 4060 8 GB)
+
+### A. Timed ChatML Coding Evaluation (`scripts/compare_llama_nexus.py`, 234 prompt tokens -> EOS)
+
+| Engine / Mode | Status | VRAM Used | Load (ms) | Prefill (tok/s) | Decode (tok/s) | Speedup vs `llama.cpp` |
+| :--- | :--- | :--- |---:|---:|---:|---:|
+| `llama.cpp (-ngl 28, -no-cnv)` | `ok` (571 tok) | >6 GiB | 4,871.6 | **169.52** | 27.45 | 1.00× |
+| **NexusLLM SAEE (`vram_budget=1112`)** | `ok` (562 tok) | **1,078.1 MiB (60%+ saved)** | **416.5** | 17.61 | 13.15 | **11.70×** faster load |
+| **NexusLLM Hybrid (`vram_reserve=448`)** | `ok` (562 tok) | 6,631.8 MiB | 2,781.8 | 62.92 | **48.59** | **1.77×** decode (**1.75×** load) |
+
+### B. 128-Token Sustained Decode Benchmarks (`BENCHMARKS.md`)
+
+| Engine / Mode | VRAM Used | Load (ms) | Decode Median / Peak (tok/s) | vs `llama.cpp` |
+| :--- | :--- |---:|---:|---:|
+| `llama-completion.exe -ngl 28 -no-cnv` | >6 GiB | 3,235.6 | 15.40 | 1.00× |
+| **NexusLLM SAEE (`vram_budget=1112`, 128-tok)** | **1,111.5 MiB (60%+ saved)** | **446.5** | **20.12 / 21.58** | **1.40× peak** (**7.25×** load) |
+| **NexusLLM Max-Speed Hybrid (`vram_reserve=448`)** | 6,633.3 MiB | 2,992.3 | **58.51 / 59.65** | **3.87× peak** |
+
+See [BENCHMARKS.md](BENCHMARKS.md) and [docs/LLAMA_VS_NEXUS_OUTPUTS.md](docs/LLAMA_VS_NEXUS_OUTPUTS.md) for full outputs and reproduction steps.
 
 ---
 

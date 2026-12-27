@@ -19,7 +19,7 @@ struct SpinConfig {
 
 class TransformerOps {
 public:
-    // Root Mean Square Normalization with flexible DataType support (FP32, FP16)
+    // Root Mean Square Normalization with flexible DataType support (FP32, FP16, BF16)
     static void rmsnorm(const float* x, const void* weight, DataType dt, float* out, size_t dim, float eps = 1e-6f) {
         float sum_sq = 0.0f;
         for (size_t i = 0; i < dim; ++i) {
@@ -34,6 +34,11 @@ public:
             const uint16_t* w16 = static_cast<const uint16_t*>(weight);
             for (size_t i = 0; i < dim; ++i) {
                 out[i] = x[i] * inv_rms * QuantizationKernel::fp16_to_fp32(w16[i]);
+            }
+        } else if (dt == DataType::BF16) {
+            const uint16_t* w16 = static_cast<const uint16_t*>(weight);
+            for (size_t i = 0; i < dim; ++i) {
+                out[i] = x[i] * inv_rms * QuantizationKernel::bf16_to_fp32(w16[i]);
             }
         } else {
             const float* w32 = static_cast<const float*>(weight);
@@ -153,7 +158,7 @@ public:
         }
     }
 
-    // Matrix-Vector Multiplication supporting FP32, FP16, GGUF Q4_0, Q8_0, Q5_K, and Q6_K
+    // Matrix-Vector Multiplication supporting FP32, FP16, BF16, GGUF Q4_0, Q8_0, Q5_K, and Q6_K
     static void matmul_vec_dispatch(const void* W, DataType dtype, const float* x, float* y, size_t rows, size_t cols) {
         if (!W) return;
         if (dtype == DataType::GGUF_Q4_0) {
@@ -164,8 +169,12 @@ public:
             QuantizationKernel::fused_gemv_q5_k(static_cast<const BlockQ5_K*>(W), x, y, rows, cols);
         } else if (dtype == DataType::GGUF_Q6_K) {
             QuantizationKernel::fused_gemv_q6_k(static_cast<const BlockQ6_K*>(W), x, y, rows, cols);
+        } else if (dtype == DataType::MXFP4) {
+            QuantizationKernel::fused_gemv_mxfp4(static_cast<const BlockMXFP4*>(W), x, y, rows, cols);
         } else if (dtype == DataType::FP16) {
             QuantizationKernel::fused_gemv_fp16(static_cast<const uint16_t*>(W), x, y, rows, cols);
+        } else if (dtype == DataType::BF16) {
+            QuantizationKernel::fused_gemv_bf16(static_cast<const uint16_t*>(W), x, y, rows, cols);
         } else {
             // Default FP32
             matmul_vec(static_cast<const float*>(W), x, y, rows, cols);

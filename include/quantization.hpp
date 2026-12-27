@@ -210,6 +210,25 @@ public:
         return static_cast<uint16_t>(sign | (exp << 10) | ((mant + 0x1000) >> 13));
     }
 
+    // Helper: Convert BFloat16 uint16_t to FP32 float
+    static inline float bf16_to_fp32(uint16_t b) {
+        uint32_t bits = static_cast<uint32_t>(b) << 16;
+        float out = 0.0f;
+        std::memcpy(&out, &bits, sizeof(float));
+        return out;
+    }
+
+    // Helper: Convert FP32 float to BFloat16 uint16_t (round-to-nearest-even)
+    static inline uint16_t fp32_to_bf16(float f) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &f, sizeof(float));
+        if ((bits & 0x7fffffffU) > 0x7f800000U) {
+            return static_cast<uint16_t>((bits >> 16) | 0x0040U);
+        }
+        uint32_t rounding_bias = 0x00007fffU + ((bits >> 16) & 1U);
+        return static_cast<uint16_t>((bits + rounding_bias) >> 16);
+    }
+
     // Dequantize INT4 AWQ packed array into float32
     static void dequantize_int4_awq(const uint32_t* packed, 
                                    const float* scales, 
@@ -272,6 +291,12 @@ public:
                                 size_t rows,
                                 size_t cols);
 
+    static void fused_gemv_bf16(const uint16_t* W_bf16,
+                                const float* x,
+                                float* y,
+                                size_t rows,
+                                size_t cols);
+
     // GGUF Q5_K and Q6_K Fused GEMV and Dequantization kernels
     static void dequantize_gguf_q5_k(const BlockQ5_K* blocks,
                                      float* output,
@@ -309,6 +334,13 @@ public:
     // Scalar reference dequantizer for MXFP4 (GGML Type 39)
     // k must be a multiple of QK_MXFP4 (32)
     static void dequantize_row_mxfp4(const BlockMXFP4* x, float* y, size_t k);
+
+    // Fused MXFP4 GEMV (AVX2+FMA SSSE3 LUT + scalar fallback)
+    static void fused_gemv_mxfp4(const BlockMXFP4* W_mxfp4,
+                                 const float* x,
+                                 float* y,
+                                 size_t rows,
+                                 size_t cols);
 
     // Verified reference dequantizer for GGUF Q8_0 (GGML Type 8, 32 elements per block, 34 bytes)
     // k must be a multiple of 32

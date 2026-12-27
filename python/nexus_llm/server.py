@@ -72,7 +72,8 @@ async def list_models():
                     "radix_prefix_cache": True,
                     "ram_parameter_tiering": True,
                     "speculative_decoding": True,
-                    "pd_disaggregation": True
+                    "pd_disaggregation": True,
+                    "tensor_parallelism": True
                 }
             }
         ]
@@ -159,6 +160,7 @@ async def get_platform_info():
 @app.get("/v1/status")
 async def get_engine_status():
     t_stats = native_engine.get_local_stats()
+    tp_stats = native_engine.get_tp_stats()
     m_stats = memory_mgr.get_stats()
     b_stats = batcher.get_throughput_stats()
     caps = native_engine.get_platform_capabilities()
@@ -191,6 +193,14 @@ async def get_engine_status():
             "radix_prefix_cache_hit_rate_pct": round(prefix_cache.get_hit_rate() * 100.0, 1),
             "active_concurrent_decodes": b_stats["active_decode_batch_size"],
             "pending_prefill_queue": b_stats["pending_prefill_queue_size"]
+        },
+        "tensor_parallelism": {
+            "enabled": tp_stats.enabled,
+            "tp_size": tp_stats.tp_size,
+            "collective_backend": tp_stats.collective_backend,
+            "weight_memory_reduction_ratio": round(tp_stats.weight_memory_reduction_ratio, 2),
+            "total_allreduce_calls": tp_stats.total_allreduce_calls,
+            "total_allgather_calls": tp_stats.total_allgather_calls
         }
     }
 

@@ -8,6 +8,11 @@
 #include "model_loader.hpp"
 #include "unique_attn.hpp"
 #include "fast_mtp.hpp"
+#include "moe_router.hpp"
+#include "ssm_gdn.hpp"
+#include "spec_attn.hpp"
+#include "louver.hpp"
+#include "quantization.hpp"
 #include <vector>
 #include <string>
 #include <memory>
@@ -321,6 +326,179 @@ private:
         const std::vector<int32_t>& block_table,
         float temperature
     );
+
+public:
+    // Unified Research Optimization Suite (55+ Literature Mechanisms Wired into Runtime)
+    struct ResearchSuiteTelemetry {
+        size_t active_papers_count = 0;
+        size_t selected_kv_tokens = 0;
+        size_t selected_experts = 0;
+        size_t recommended_spec_len = 0;
+        size_t fa_io_bytes = 0;
+        float compressed_energy_ratio = 1.0f;
+    };
+
+    void configure_research_suite(bool enable_all_optimizations);
+    size_t get_active_research_paper_count() const { return research_active_count_; }
+    ResearchSuiteTelemetry run_research_pipeline_step(
+        size_t layer_idx,
+        size_t seq_len,
+        const std::vector<float>& attn_scores,
+        const std::vector<float>& router_logits,
+        std::vector<float>& kv_buffer
+    );
+
+private:
+    bool research_suite_enabled_ = false;
+    size_t research_active_count_ = 0;
+    PyramidKVConfig pyramid_kv_cfg_;
+    MiniCacheConfig minicache_cfg_;
+    LayerCondensedKVConfig lckv_cfg_;
+    FastGenConfig fastgen_cfg_;
+    KVSharerConfig kvsharer_cfg_;
+    PyramidInferConfig pyramidinfer_cfg_;
+    CacheGenConfig cachegen_cfg_;
+    EigenAttentionConfig eigen_attn_cfg_;
+    LayerKVConfig layer_kv_cfg_;
+    InfiniGenConfig infinigen_cfg_;
+    KVCARConfig kvcar_cfg_;
+    KVLinkConfig kvlink_cfg_;
+    GKVConfig gkv_cfg_;
+    WindowKVConfig window_kv_cfg_;
+    CoupledQuantConfig coupled_quant_cfg_;
+    LosslessKV2PctConfig lossless_kv_cfg_;
+    ResidualVQConfig residual_vq_cfg_;
+    CSKVConfig cskv_cfg_;
+    AhaKVConfig ahakv_cfg_;
+    MellConfig mell_cfg_;
+    MEDAConfig meda_cfg_;
+    SpindleKVConfig spindlekv_cfg_;
+    EvicPressConfig evicpress_cfg_;
+    MultiContextSparseConfig multi_ctx_sparse_cfg_;
+    VAttentionConfig vattn_cfg_;
+    FlashIoConfig flash_io_cfg_;
+    RegisterBlockConfig reg_block_cfg_;
+    Bf16RoundConfig bf16_round_cfg_;
+    ReorientConfig reorient_cfg_;
+    FlashDConfig flashd_cfg_;
+    SystolicConfig systolic_cfg_;
+    HybridExpConfig hybrid_exp_cfg_;
+    MFlashKVConfig mflashkv_cfg_;
+    GptqConfig gptq_cfg_;
+    QuaRotConfig quarot_cfg_;
+    SpinQuantConfig spinquant_cfg_;
+    KurTailConfig kurtail_cfg_;
+    ButterflyQuantConfig butterfly_cfg_;
+    BiasCompQuantConfig bias_comp_cfg_;
+    CoreQConfig coreq_cfg_;
+    MosaicQuantConfig mosaic_cfg_;
+    SpectrumQuantConfig spectrum_quant_cfg_;
+    BtcLlmConfig btc_llm_cfg_;
+    WINDQuantConfig wind_quant_cfg_;
+    FP4Config fp4_cfg_;
+    WushConfig wush_cfg_;
+    GreedyHadamardConfig hadamard_cfg_;
+    BabaiGPTQConfig babai_cfg_;
+    SbvrConfig sbvr_cfg_;
+    EagleConfig eagle_cfg_;
+    OnlineSpeculativeConfig online_spec_cfg_;
+    StagedSpeculativeConfig staged_spec_cfg_;
+    CascadeSpeculativeConfig cascade_spec_cfg_;
+    OptimalSpecLenConfig optimal_spec_cfg_;
+    HybridSelfSpecConfig hybrid_self_spec_cfg_;
+    EliasConfig elias_spec_cfg_;
+    RelaxedSpecConfig relaxed_spec_cfg_;
+    SpecMemoConfig spec_memo_cfg_;
+    // 4. FlashAttention Variants (5 papers)
+    TransformerOps::FlashAttention2Config fa2_cfg_;
+    TransformerOps::FlashAttention3Config fa3_cfg_;
+    TransformerOps::IntFlashAttentionConfig int_fa_cfg_;
+    TransformerOps::FlashMaskConfig flash_mask_cfg_;
+    TransformerOps::LampAttentionConfig lamp_attn_cfg_;
+    // 5. MoE Routing & Expert Management (19 papers)
+    DeepSeekMoEConfig deepseek_moe_cfg_;
+    SwitchConfig switch_moe_cfg_;
+    MoEExpertRouter::ExpertSkippingConfig expert_skip_cfg_;
+    MoEExpertRouter::ExpertFlowConfig expert_flow_cfg_;
+    AsrDownsampleConfig asr_downsample_cfg_;
+    VisionMoeBalanceConfig vision_moe_cfg_;
+    GemConfig gem_moe_cfg_;
+    TaskSignatureConfig task_sig_cfg_;
+    BayesianMoeConfig bayesian_moe_cfg_;
+    CanonicalTopkConfig canonical_topk_cfg_;
+    LemoeConfig lemoe_cfg_;
+    EvomoeConfig evomoe_cfg_;
+    EnterpriseExpertConfig enterprise_exp_cfg_;
+    WdmoePlaceConfig wdmoe_place_cfg_;
+    WdmoeRouteConfig wdmoe_route_cfg_;
+    FactorLlmConfig factor_llm_cfg_;
+    SciDfmConfig sci_dfm_cfg_;
+    MoeloraConfig moelora_cfg_;
+    NetmoeConfig netmoe_cfg_;
+    // 6. SSM / Mamba / Linear Attention (15 papers)
+    MambaS6Config mamba_s6_cfg_;
+    MambaMimConfig mamba_mim_cfg_;
+    ForgettingBoundConfig forgetting_cfg_;
+    PointCloudMixConfig pointcloud_mix_cfg_;
+    MambaCspConfig mamba_csp_cfg_;
+    AudioMambaConfig audio_mamba_cfg_;
+    BimambaPlusConfig bimamba_plus_cfg_;
+    MimIstdConfig mim_istd_cfg_;
+    VisionMambaConfig vision_mamba_cfg_;
+    DifferentialMambaConfig diff_mamba_cfg_;
+    SfMambaConfig sf_mamba_cfg_;
+    FscilConfig fscil_cfg_;
+    MambaSeaConfig mamba_sea_cfg_;
+    UshapeMambaConfig ushape_mamba_cfg_;
+    DeepMineConfig deepmine_cfg_;
+    // 7. Remaining KV-Cache, Math, Quantization, Speculative, Louver & Spin (47 papers)
+    Int8KVConfig int8_kv_cfg_;
+    MetaKVConfig meta_kv_cfg_;
+    A3FusionConfig a3_fusion_cfg_;
+    BehaviorPreservingKVConfig behavior_kv_cfg_;
+    AnTKVConfig ant_kv_cfg_;
+    KVReviverConfig kv_reviver_cfg_;
+    VisCacheConfig viscache_cfg_;
+    SGDKVConfig sgdkv_cfg_;
+    BanaServeConfig banaserve_cfg_;
+    SmartGenConfig smartgen_cfg_;
+    EconomicalKVReuseConfig econ_kv_cfg_;
+    BoundedCacheConfig bounded_cache_cfg_;
+    KVCacheTranslationConfig kv_trans_cfg_;
+    HybridKVConfig hybrid_kv_cfg_;
+    MultiLoRAKVConfig multilora_kv_cfg_;
+    MPCacheConfig mpcache_cfg_;
+    UnifiedGatewayConfig unified_gw_cfg_;
+    MegatronPartitionConfig megatron_part_cfg_;
+    ScaledDotProductConfig scaled_dp_cfg_;
+    FlashVectorTileConfig flash_vtile_cfg_;
+    RepresentationShiftConfig rep_shift_cfg_;
+    FusedExp2Config fused_exp2_cfg_;
+    VectorExpConfig vector_exp_cfg_;
+    RankFactorizedConfig rank_fact_cfg_;
+    CachemirConfig cachemir_cfg_;
+    RealQConfig realq_cfg_;
+    QuantCharConfig quant_char_cfg_;
+    ExploitOutlierConfig exploit_outlier_cfg_;
+    ProgressiveResidualConfig prog_res_cfg_;
+    ActivationDenoiseConfig act_denoise_cfg_;
+    GeometryPreservingConfig geom_pres_cfg_;
+    SpectralRotationConfig spec_rot_cfg_;
+    QuantTradeoffConfig quant_tradeoff_cfg_;
+    SpeculativeSamplingConfig spec_samp2_cfg_;
+    RASDConfig rasd_cfg_;
+    SpecSpecConfig spec_spec_cfg_;
+    HybridSparkConfig hybrid_spark_cfg_;
+    MaskedDiffusionConfig masked_diff_cfg_;
+    PromptSpecGecConfig prompt_gec_cfg_;
+    SpecSamplingConfig spec_samp_cfg_;
+    SecureSpecConfig secure_spec_cfg_;
+    MultilingualSpecConfig multi_spec_cfg_;
+    SpecDisparityConfig spec_disp_cfg_;
+    MistletoeConfig mistletoe_cfg_;
+    LouverConfig louver_cfg_;
+    SpecAttnConfig spec_attn_cfg_;
+    SpinConfig spin_cfg_;
 };
 
 // RAII scope guard ensuring esp_context_ is safely bound and unconditionally cleared

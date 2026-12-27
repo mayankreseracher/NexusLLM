@@ -28,7 +28,7 @@ DISTRO="Generic Linux"
 if [ "$OS" = "Darwin" ]; then
     DISTRO="macOS Darwin"
     if [ "$ARCH" = "arm64" ]; then
-        echo -e "${GREEN}[Platform] Detected Apple Silicon (M1/M2/M3/M4) Unified Memory Architecture (UMA).${NC}"
+        echo -e "${GREEN}[Platform] Detected Apple Silicon (M1-M5 Ultra) Unified Memory Architecture (UMA).${NC}"
         echo -e "${GREEN}[Platform] Zero-copy RAM-to-compute sharing enabled. Zero PCIe transfer stall.${NC}"
     else
         echo -e "${YELLOW}[Platform] Detected Intel macOS x86_64.${NC}"
@@ -71,7 +71,7 @@ fi
 echo -e "${CYAN}[Compiler]${NC} Using: ${BOLD}${CXX}${NC}"
 
 # Determine compiler & linker flags based on platform and raw performance capabilities
-CXXFLAGS="-O3 -Wall -Wextra -std=c++20 -Iinclude -fPIC -pthread"
+CXXFLAGS="-O3 -Wall -Wextra -std=c++20 -D_USE_MATH_DEFINES -Iinclude -fPIC -pthread"
 
 if [ "$OS" = "Darwin" ]; then
     SHARED_OUT="libnexus_engine.dylib"
@@ -84,16 +84,24 @@ if [ "$OS" = "Darwin" ]; then
         SIMD_FLAGS="-mavx2 -mfma"
     fi
 else
-    # Linux supports -fopenmp via GCC/Clang out of the box
-    CXXFLAGS="$CXXFLAGS -fopenmp"
+    # Linux: enable -fopenmp only when supported by the compiler/libc (e.g. Alpine musl may omit libgomp)
+    if printf 'int main(){return 0;}\n' | $CXX -x c++ -fopenmp - -o /dev/null 2>/dev/null; then
+        CXXFLAGS="$CXXFLAGS -fopenmp"
+    fi
     SHARED_OUT="libnexus_engine.so"
     LDFLAGS_SHARED="-shared"
     LDFLAGS_LIBS="-ldl -pthread"
     LDFLAGS_BENCH="-L. -lnexus_engine -Wl,-rpath,\$ORIGIN"
-    if [ "$ARCH" = "x86_64" ]; then
+    if [ "$ARCH" = "x86_64" ] || [ "$ARCH" = "amd64" ]; then
         SIMD_FLAGS="-mavx2 -mfma"
     elif [[ "$ARCH" =~ ^(aarch64|arm64) ]]; then
         SIMD_FLAGS="-march=armv8-a+simd"
+    elif [ "$ARCH" = "riscv64" ]; then
+        SIMD_FLAGS="-march=rv64gc"
+    elif [ "$ARCH" = "ppc64le" ] || [ "$ARCH" = "ppc64" ]; then
+        SIMD_FLAGS="-mvsx"
+    elif [ "$ARCH" = "loongarch64" ]; then
+        SIMD_FLAGS="-mlasx"
     else
         SIMD_FLAGS=""
     fi
@@ -102,7 +110,7 @@ fi
 echo -e "${CYAN}[SIMD Config]${NC} Vector flags: ${BOLD}${SIMD_FLAGS:-None (Scalar Fallback)}${NC}"
 
 # Source files
-SOURCES="src/memory_tier.cpp src/model_loader.cpp src/detokenizer.cpp src/spec_attn.cpp src/louver.cpp src/unique_attn.cpp src/fast_mtp.cpp src/ssm_gdn.cpp src/paged_cache.cpp src/quantization.cpp src/moe_router.cpp src/transformer_engine.cpp src/forward_pass.cpp src/nexus_engine.cpp src/nexus_abi.cpp src/nexus_backend.cpp -x c++ src/dak_offload.cu"
+SOURCES="src/memory_tier.cpp src/model_loader.cpp src/detokenizer.cpp src/spec_attn.cpp src/louver.cpp src/unique_attn.cpp src/fast_mtp.cpp src/ssm_gdn.cpp src/paged_cache.cpp src/quantization.cpp src/moe_router.cpp src/transformer_engine.cpp src/forward_pass.cpp src/tensor_parallel.cpp src/qwen35_moe_engine.cpp src/nexus_engine.cpp src/nexus_abi.cpp src/nexus_backend.cpp -x c++ src/dak_offload.cu"
 
 echo -e "\n${BOLD}[1/2] Compiling shared library: ${SHARED_OUT}...${NC}"
 $CXX $CXXFLAGS $SIMD_FLAGS $LDFLAGS_SHARED $SOURCES -o "$SHARED_OUT" $LDFLAGS_LIBS

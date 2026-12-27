@@ -1,0 +1,43 @@
+[
+  {
+    "engine": "llama.cpp (-ngl 28)",
+    "status": "ok",
+    "wall_time_s": 31.159,
+    "load_ms": 4871.59,
+    "prompt_tokens": 234,
+    "prefill_tps": 169.52,
+    "generated_tokens": 571,
+    "decode_tps": 27.45,
+    "output": "1. Brief approach\n- Use a sliding window with a running sum.\n- Maintain a pointer `left` and advance `right` one element at a time.\n- When the current window sum reaches or exceeds the target, shrink the window from the left while the sum still meets the target, tracking the minimum length.\n- This works with negative numbers because we only shrink when the sum is still \u2265 target; negative values inside the window can increase the sum, so we never discard a valid window prematurely.\n\n2. Code\n```python\nfrom typing import List\n\ndef shortest_subarray_with_sum_at_least(arr: List[int], target: int) -> int:\n    n = len(arr)\n    if n == 0:\n        return 0\n\n    left = 0\n    current_sum = 0\n    min_len = n + 1  # sentinel larger than any possible length\n\n    for right in range(n):\n        current_sum += arr[right]\n\n        while current_sum >= target and left <= right:\n            if right - left + 1 < min_len:\n                min_len = right - left + 1\n            current_sum -= arr[left]\n            left += 1\n\n    return min_len if min_len <= n else 0\n```\n\n3. Tests\n```python\nimport unittest\n\nclass TestShortestSubarrayWithSumAtLeast(unittest.TestCase):\n\n    def test_single_element(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([5], 5), 1)\n\n    def test_no_answer(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([1, 2, 3], 10), 0)\n\n    def test_negative_values(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([-1, 2, 3, -1, 4], 5), 2)\n\n    def test_zeros(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([0, 0, 5, 0, 0], 5), 1)\n\n    def test_multiple_equal_shortest(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([1, 2, 3, 1, 2, 3], 3), 1)\n\n    def test_empty_array(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([], 5), 0)\n\nif __name__ == '__main__':\n    unittest.main()\n```\n\n4. Complexity\n- Time: O(n) \u2014 each element is added once and removed at most once.\n- Space: O(n) \u2014 only the input list and a few integer variables are used. [end of text]"
+  },
+  {
+    "engine": "NexusLLM Hybrid (reserve=448 MiB)",
+    "status": "ok",
+    "wall_time_s": 19.023,
+    "load_ms": 2781.75,
+    "vram_used_mib": 6631.8,
+    "vram_free_mib": 452.0,
+    "vram_saved_pct": 19.4,
+    "prompt_tokens": 234,
+    "prefill_tps": 62.92,
+    "generated_tokens": 562,
+    "decode_tps": 48.59,
+    "wired_papers": 258,
+    "output": "1. Brief approach\n- Use a sliding window with a running sum.\n- Maintain a pointer `left` and advance `right` one element at a time.\n- When the current window sum reaches or exceeds the target, shrink the window from the left while the sum still meets the target, tracking the minimum length.\n- This works with negative numbers because we only shrink when the sum is still \u2265 target; negative values inside the window can increase the sum, so we never discard a valid window prematurely.\n\n2. Code\n```python\nfrom typing import List\n\ndef shortest_subarray_with_sum_at_least(arr: List[int], target: int) -> int:\n    n = len(arr)\n    if n == 0:\n        return 0\n\n    left = 0\n    current_sum = 0\n    min_len = n + 1  # sentinel larger than any possible length\n\n    for right in range(n):\n        current_sum += arr[right]\n\n        while current_sum >= target and left <= right:\n            min_len = min(min_len, right - left + 1)\n            current_sum -= arr[left]\n            left += 1\n\n    return min_len if min_len <= n else 0\n```\n\n3. Tests\n```python\nimport unittest\n\nclass TestShortestSubarrayWithSumAtLeast(unittest.TestCase):\n\n    def test_single_element(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([5], 5), 1)\n\n    def test_no_answer(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([1, 2, 3], 10), 0)\n\n    def test_negative_values(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([-1, 2, 3, -1, 4], 5), 2)\n\n    def test_zeros(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([0, 0, 5, 0, 0], 5), 1)\n\n    def test_multiple_equal_shortest(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([1, 2, 3, 1, 2, 3], 3), 1)\n\n    def test_empty_array(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([], 5), 0)\n\nif __name__ == '__main__':\n    unittest.main()\n```\n\n4. Complexity\n- Time: O(n) \u2014 each element is added once and removed at most once.\n- Space: O(n) \u2014 only the array and a few integers are stored."
+  },
+  {
+    "engine": "NexusLLM SAEE (1.1 GiB VRAM)",
+    "status": "ok",
+    "wall_time_s": 57.962,
+    "load_ms": 416.46,
+    "vram_used_mib": 1078.1,
+    "vram_free_mib": 0.0,
+    "vram_saved_pct": 86.9,
+    "prompt_tokens": 234,
+    "prefill_tps": 17.61,
+    "generated_tokens": 562,
+    "decode_tps": 13.15,
+    "wired_papers": 258,
+    "output": "1. Brief approach\n- Use a sliding window with a running sum.\n- Maintain a pointer `left` and advance `right` one element at a time.\n- When the current window sum reaches or exceeds the target, shrink the window from the left while the sum still meets the target, tracking the minimum length.\n- This works with negative numbers because we only shrink when the sum is still \u2265 target; negative values inside the window can reduce the sum, so we may need to expand again later.\n\n2. Code\n```python\nfrom typing import List\n\ndef shortest_subarray_with_sum_at_least(arr: List[int], target: int) -> int:\n    n = len(arr)\n    if n == 0:\n        return 0\n\n    left = 0\n    current_sum = 0\n    min_len = n + 1  # sentinel larger than any possible length\n\n    for right in range(n):\n        current_sum += arr[right]\n\n        while current_sum >= target and left <= right:\n            min_len = min(min_len, right - left + 1)\n            current_sum -= arr[left]\n            left += 1\n\n    return min_len if min_len <= n else 0\n```\n\n3. Tests\n```python\nimport unittest\n\nclass TestShortestSubarrayWithSumAtLeast(unittest.TestCase):\n\n    def test_single_element(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([5], 5), 1)\n\n    def test_no_answer(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([1, 2, 3], 10), 0)\n\n    def test_negative_values(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([-1, 2, 3, -1, 4], 5), 2)\n\n    def test_zeros(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([0, 0, 5, 0, 0], 5), 1)\n\n    def test_multiple_equal_shortest(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([1, 2, 3, 1, 2, 3], 3), 1)\n\n    def test_empty_array(self):\n        self.assertEqual(shortest_subarray_with_sum_at_least([], 5), 0)\n\nif __name__ == '__main__':\n    unittest.main()\n```\n\n4. Complexity\n- Time: O(n) \u2014 each element is added once and removed at most once.\n- Space: O(n) \u2014 only the array and a few integers are stored."
+  }
+]

@@ -4,9 +4,9 @@
 
 NexusLLM is architected to decouple active model parameters (working set in accelerator/L1 buffer) from inactive model parameters (residing in host system RAM or memory-mapped backing). Because memory subsystem topology, interconnect bandwidth, and CPU vector engines diverge drastically across operating systems and hardware architectures, NexusLLM incorporates **architecture-aware execution kernels and memory management strategies** tailored to the raw performance characteristics of each platform:
 
-1. **macOS (Darwin ARM64 / Apple Silicon M1–M4, Pro, Max, Ultra)**:
-   - **Unified Memory Architecture (UMA) Zero-Copy Streaming**: Eliminates PCIe interconnect transfer stalls entirely. Host RAM *is* device memory; inactive experts and weights transition to the active set via zero-copy atomic pointer alias with zero memcpy overhead.
-   - **ARM NEON 128-bit Vector Acceleration**: Specialized SIMD routines for INT4 and FP8 dequantization and Fused GEMV (`vld1q_f32`, `vfmaq_f32`, `vaddvq_f32`).
+1. **macOS (Darwin ARM64 / Apple Silicon M1–M5, Pro, Max, Ultra)**:
+   - **Unified Memory Architecture (UMA) Zero-Copy Streaming**: Eliminates PCIe interconnect transfer stalls entirely. Host RAM *is* device memory; inactive experts and weights transition to the active set via zero-copy atomic pointer alias with zero memcpy overhead (up to 512 GB UMA and 1.2 TB/s on M5 Ultra).
+   - **ARM NEON 128-bit & M5 GPU Neural Accelerators**: Specialized SIMD routines for INT4 and FP8 dequantization and Fused GEMV (`vld1q_f32`, `vfmaq_f32`, `vaddvq_f32`), plus Metal 3.2+ / M5 Fusion Architecture Neural Accelerator tensor paths.
 2. **Linux Distributions (Ubuntu, Debian, RHEL, CentOS, Rocky, Fedora, Arch, Alpine)**:
    - **Transparent Huge Pages (THP 2MB / 1GB)**: Allocated via `mmap(MAP_PRIVATE | MAP_ANONYMOUS)` with `madvise(MADV_HUGEPAGE)` to eliminate TLB miss penalties across tens of gigabytes of inactive weights.
    - **Predictive Kernel Prefetching**: Uses `madvise(MADV_WILLNEED)` during asynchronous background prefetch to force kernel page table population before layer execution.
@@ -22,9 +22,11 @@ NexusLLM is architected to decouple active model parameters (working set in acce
 
 | Platform / Operating System | Processor Architecture | Memory Topology | Theoretical Peak Bandwidth | MoE Expert Swap Latency (28.7 MB expert) | Vector SIMD Engine | Key Kernel / OS Primitives |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **macOS (Apple Silicon M4 Max)** | ARM64 (aarch64) | Unified Memory (UMA) | **410 GB/s** | **~0.00 ms** (Zero-Copy Pointer Swap) | ARM NEON + AMX | POSIX `mmap`, `sysctlbyname`, Mach VM |
+| **macOS (Apple Silicon M5 Ultra)** | ARM64 (aarch64) | Unified Memory (UMA, up to 512 GB) | **1,200 GB/s** | **~0.00 ms** (Zero-Copy Pointer Swap) | ARM NEON + AMX + GPU Neural Accel | POSIX `mmap`, `sysctlbyname`, Metal 3.2+ / MSL 3.2+ |
+| **macOS (Apple Silicon M5 Max / Pro / Base)** | ARM64 (aarch64) | Unified Memory (UMA, up to 128 GB) | **153.6 / 307 / 614 GB/s** | **~0.00 ms** (Zero-Copy Pointer Swap) | ARM NEON + AMX + GPU Neural Accel | POSIX `mmap`, `sysctlbyname`, Metal 3.2+ / MSL 3.2+ |
+| **macOS (Apple Silicon M4 / M4 Pro / M4 Max)** | ARM64 (aarch64) | Unified Memory (UMA, up to 128 GB) | **120 / 273 / 546 GB/s** | **~0.00 ms** (Zero-Copy Pointer Swap) | ARM NEON + AMX | POSIX `mmap`, `sysctlbyname`, Mach VM |
 | **macOS (Apple Silicon M2/M3 Ultra)**| ARM64 (aarch64) | Unified Memory (UMA) | **800–820 GB/s**| **~0.00 ms** (Zero-Copy Pointer Swap) | ARM NEON + AMX | POSIX `mmap`, `sysctlbyname`, Mach VM |
-| **macOS (Apple Silicon M1/M2/M3/M4)**| ARM64 (aarch64) | Unified Memory (UMA) | **100–150 GB/s**| **~0.00 ms** (Zero-Copy Pointer Swap) | ARM NEON | POSIX `mmap`, `sysctlbyname`, Mach VM |
+| **macOS (Apple Silicon M1/M2/M3)**| ARM64 (aarch64) | Unified Memory (UMA) | **68–400 GB/s**| **~0.00 ms** (Zero-Copy Pointer Swap) | ARM NEON | POSIX `mmap`, `sysctlbyname`, Mach VM |
 | **Linux (Ubuntu / Debian Server)** | x86_64 / EPYC / Xeon | Discrete PCIe Gen 5 | **64 GB/s** (x16 Link) | **~0.45 ms** | AVX2 / AVX-512 | `mmap`, `madvise(MADV_HUGEPAGE)`, `madvise(MADV_WILLNEED)` |
 | **Linux (RHEL / Rocky / CentOS)** | x86_64 / ARM Neoverse | Enterprise NUMA | **64–85 GB/s** (DDR5) | **~0.34–0.45 ms** | AVX-512 / ARM NEON | `mlock2(MLOCK_ONFAULT)`, NUMA node affinity, THP |
 | **Linux (Arch Linux / Rolling)** | x86_64 | Desktop / Workstation | **64 GB/s** (PCIe Gen 5) | **~0.45 ms** | AVX-512 / AVX10 | Bleeding-edge GCC/Clang, low-latency kernel scheduler |
@@ -38,7 +40,7 @@ NexusLLM is architected to decouple active model parameters (working set in acce
 ### 2.1 The Zero-Copy UMA Advantage
 On conventional discrete GPU architectures (x86 + PCIe + NVIDIA GPU), offloading inactive model parameters to host RAM requires transferring weights across the PCIe bus before every layer or expert execution. Even over PCIe Gen 4 x16 (32 GB/s) or PCIe Gen 4 x8 (14 GB/s), streaming tens of gigabytes introduces significant transfer stalls.
 
-On **macOS Apple Silicon (M1 through M4)**, the CPU, GPU, and Neural Engine share a single physically unified pool of high-bandwidth LPDDR5/LPDDR5X DRAM:
+On **macOS Apple Silicon (M1 through M5 Ultra)**, the CPU, GPU, and Neural Engine/Accelerators share a single physically unified pool of high-bandwidth LPDDR5/LPDDR5X DRAM:
 - When NexusLLM detects `is_unified_memory = true`, the engine engages the **Zero-Copy Direct Alias Path**.
 - The `activate_parameter()` call does not allocate working scratch buffers or perform `memcpy`. Instead, the active pointer is bound directly to the host pointer:
   ```cpp
@@ -49,7 +51,7 @@ On **macOS Apple Silicon (M1 through M4)**, the CPU, GPU, and Neural Engine shar
       return tv->active_ptr;
   }
   ```
-- **Result**: MoE expert swapping latency is effectively **0 microseconds**, allowing models up to 128 GB or 192 GB (e.g. on M2/M3/M4 Max/Ultra) to execute with 0 PCIe bottleneck.
+- **Result**: MoE expert swapping latency is effectively **0 microseconds**, allowing models up to 128 GB, 192 GB, or 512 GB (e.g. on M3/M4 Max & M5 Ultra) to execute with 0 PCIe bottleneck.
 
 ### 2.2 ARM NEON Vector Kernels
 For CPU-based prefill and decode fallbacks, NexusLLM replaces x86 AVX intrinsics with native ARM NEON SIMD routines:
